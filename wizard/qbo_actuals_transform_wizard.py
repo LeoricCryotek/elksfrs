@@ -56,6 +56,20 @@ _COL_DATE    = {'date', 'txn date', 'transaction date'}
 _COL_DEBIT   = {'debit'}
 _COL_CREDIT  = {'credit'}
 _COL_AMOUNT  = {'amount', 'subt nat amount', 'nat amount', 'net amount'}
+_COL_NUM     = {'num', 'number', 'doc num', 'docnum', 'ref', 'ref #'}
+_COL_DESC    = {'description', 'memo/description', 'memo', 'description/memo'}
+_COL_TXNTYPE = {'transaction type', 'type', 'txn type'}
+_COL_NAME    = {'name', 'customer/vendor', 'vendor display name',
+                'vendor', 'customer full name', 'display name'}
+
+
+def _cell_str(row, idx):
+    if idx is None or idx >= len(row):
+        return ''
+    c = row[idx]
+    if c is None:
+        return ''
+    return str(c).strip()
 
 # Account-number pattern: 5-digit code, optional 1-2 char subaccount.
 # Matches both "10101" and "10104A" and "21200A" and "10104B1".
@@ -244,25 +258,36 @@ def _cell_to_str(cell):
 # ==================================================================
 # Transaction extraction — the core parser
 # ==================================================================
-def _extract_transactions(rows):
+def _extract_transactions(rows, name_lookup=None):
     """Walk the QBO export and yield transaction dicts.
 
     Handles QBO's quirks: title rows, blank rows, account section
-    headers, month sub-headers, total/subtotal rows, and the two shapes
-    QBO uses for the account number (either in the Account # column on
-    each transaction row, or only in a section-header row above).
+    headers, month sub-headers, total/subtotal rows, and the three
+    shapes QBO uses for identifying the account:
+      - Account # on the row (FRS-customized layout)
+      - "<code> <name>" section header above the rows
+      - "<name only>" section header (QBO default export when
+        "Enable account numbers" is OFF). In this case we resolve the
+        name to a code via ``name_lookup``, which should be a dict of
+        {lowercased_name: code}. Rows under names we can't resolve are
+        collected in ``skipped`` with a clear reason.
+
+    ``name_lookup`` lets the caller pass in the Elks CoA + QBO account
+    map so the parser doesn't have to know about Odoo models.
     """
     # Find header row and column positions
     header_idx, cols = _find_header(rows)
     if header_idx is None:
         raise ValueError(
-            "Could not find a header row with Account #, Date, Debit, "
-            "and Credit columns. Did you customize the QBO report "
-            "columns per the FRS guide?")
+            "Could not find a header row with Date and either "
+            "Debit+Credit or Amount columns. Re-export from QBO: "
+            "Reports → Transaction Detail by Account → Export to Excel.")
 
+    name_lookup = name_lookup or {}
     txns = []
     skipped = []
     current_account = None  # set when we encounter a section header
+    unresolved_names = set()
 
     for i in range(header_idx + 1, len(rows)):
         row = rows[i]
@@ -276,10 +301,26 @@ def _extract_transactions(rows):
         if any(p.match(first_cell) for p in _TOTAL_PATTERNS):
             continue
 
-        # Account section header like "10101 Cash on Hand General"
+        # Account section header with code: "10101 Cash on Hand General"
         m = _ACCT_HEADER_RE.match(first_cell)
         if m:
             current_account = f"{m.group(1)}{m.group(2).upper()}"
+            continue
+
+        # Account section header, name-only (QBO default export).
+        # Heuristic: short cell in column A, no date/amount on this row,
+        # no digits leading, and matches one of our known names.
+        if (first_cell and len(first_cell) < 80
+                and not any(ch.isdigit() for ch in first_cell[:1])
+                and _looks_like_section_header(row, cols)):
+            key = first_cell.lower().strip(':').strip()
+            code = name_lookup.get(key)
+            if code:
+                current_account = code
+                continue
+            # Not in our lookup — track it and skip rows under it
+            unresolved_names.add(first_cell)
+            current_account = None
             continue
 
         # Try to extract transaction fields
@@ -300,16 +341,31 @@ def _extract_transactions(rows):
                 continue
 
             if not acct:
-                skipped.append({
-                    'row': i + 1,
-                    'reason': 'no account number resolvable',
-                })
+                last_header = next(iter(unresolved_names), None) if unresolved_names else None
+                reason = ('account name not in Elks CoA: '
+                          f'"{last_header}" — map it under QBO '
+                          'Connections → Account Mapping') if last_header else (
+                    'no account number on row and no section header above; '
+                    'turn on "Enable account numbers" in QBO Advanced '
+                    'settings so each row carries its code')
+                skipped.append({'row': i + 1, 'reason': reason})
                 continue
 
+            # Pull Num + Description if the columns are known, for
+            # richer dedup + journal-entry memos.
+            num = _cell_str(row, cols.get('num'))
+            desc = _cell_str(row, cols.get('description'))
+            txn_type = _cell_str(row, cols.get('txn_type'))
+            name = _cell_str(row, cols.get('name'))
             txns.append({
                 'account': acct,
                 'date': dt,
                 'amount': amount,
+                'num': num,
+                'description': desc,
+                'txn_type': txn_type,
+                'name': name,
+                'row': i + 1,  # original row — final dedup fallback
             })
         except _SkipRow as sr:
             skipped.append({'row': i + 1, 'reason': str(sr)})
@@ -319,6 +375,22 @@ def _extract_transactions(rows):
             continue
 
     return txns, skipped
+
+
+def _looks_like_section_header(row, cols):
+    """True if the row has a non-empty first cell and nothing in the
+    date or amount columns — the shape of a QBO section header."""
+    date_idx = cols.get('date')
+    amt_idx = cols.get('amount')
+    debit_idx = cols.get('debit')
+    credit_idx = cols.get('credit')
+    for idx in (date_idx, amt_idx, debit_idx, credit_idx):
+        if idx is None or idx >= len(row):
+            continue
+        cell = row[idx]
+        if cell and str(cell).strip():
+            return False
+    return True
 
 
 class _SkipRow(Exception):
@@ -349,6 +421,14 @@ def _find_header(rows):
                 cols['credit'] = j
             elif cell in _COL_AMOUNT and 'amount' not in cols:
                 cols['amount'] = j
+            elif cell in _COL_NUM and 'num' not in cols:
+                cols['num'] = j
+            elif cell in _COL_DESC and 'description' not in cols:
+                cols['description'] = j
+            elif cell in _COL_TXNTYPE and 'txn_type' not in cols:
+                cols['txn_type'] = j
+            elif cell in _COL_NAME and 'name' not in cols:
+                cols['name'] = j
         has_date = 'date' in cols
         has_dr_cr = 'debit' in cols and 'credit' in cols
         has_amount = 'amount' in cols
@@ -588,7 +668,7 @@ def _parse_flexible_date(s):
     return None
 
 
-def _extract_balance_sheet_rows(rows):
+def _extract_balance_sheet_rows(rows, name_lookup=None):
     """Find each balance-sheet account row and its closing balance.
 
     QBO Balance Sheet export typically has:
@@ -621,6 +701,12 @@ def _extract_balance_sheet_rows(rows):
                     acct = _find_account_in_text(str(cell))
                     if acct:
                         break
+        if not acct and name_lookup:
+            # QBO default export: no account numbers at all. Try to
+            # match the first-cell text (stripping indent + section
+            # marks) against the Elks CoA by name.
+            name_key = first_cell.strip(' :').lower()
+            acct = name_lookup.get(name_key)
         if not acct:
             # Not an account row — section header we didn't match, etc.
             continue
@@ -1073,24 +1159,61 @@ class QboActualsTransformWizard(models.TransientModel):
                         else _read_csv(raw, self.encoding))
                 detected = _detect_balance_sheet_date(rows)
                 as_of = self.balance_sheet_as_of or detected or fields.Date.context_today(self)
-                accounts, skipped = _extract_balance_sheet_rows(rows)
+                accounts, skipped = _extract_balance_sheet_rows(
+                    rows, name_lookup=self._build_account_name_lookup())
                 if not accounts:
                     raise UserError(_(
-                        "No balance-sheet accounts found in the file."))
+                        "No balance-sheet accounts found. If your export "
+                        "shows account names only, make sure the CoA import "
+                        "(Step 1) has been run and that the Elks account "
+                        "names match QBO exactly, or turn on \"Enable "
+                        "account numbers\" in QBO Advanced settings and "
+                        "re-export."))
                 return {'accounts': accounts, 'as_of': as_of,
                         'skipped': skipped, 'txns': []}
             # Actuals
             is_xlsx = fn.lower().endswith(('.xlsx', '.xlsm', '.xls'))
             rows = (_read_xlsx(raw) if is_xlsx
                     else _read_csv(raw, self.encoding))
-            txns, skipped = _extract_transactions(rows)
+            txns, skipped = _extract_transactions(
+                rows, name_lookup=self._build_account_name_lookup())
             if not txns:
                 raise UserError(_(
-                    "No transactions found. Check the report columns."))
+                    "No transactions found. If your export shows account "
+                    "names but no numbers, map them under QBO Account "
+                    "Mapping, or turn on \"Enable account numbers\" in "
+                    "QBO Advanced settings and re-export."))
             return {'txns': txns, 'skipped': skipped,
                     'accounts': [], 'as_of': None}
         except ValueError as exc:
             raise UserError(str(exc))
+
+    def _build_account_name_lookup(self):
+        """Return {lowercased_name: elks_account_code} so the parser
+        can resolve QBO's default (name-only) section headers to Elks
+        CoA codes without requiring the treasurer to turn on account
+        numbers in QBO.
+
+        Sources, in order of priority:
+          1. elks.qbo.account.map with name + mapped account_id
+          2. elks.account by its own name (and any known aliases)
+        """
+        lookup = {}
+        Account = self.env['elks.account'].sudo()
+        for a in Account.search([('is_header', '=', False)]):
+            code = f"{a.code}{(a.subaccount or '').upper()}"
+            if a.name:
+                lookup[a.name.lower().strip()] = code
+            # Also match "code name" and "code - name" patterns
+            lookup[f"{a.code} {a.name or ''}".lower().strip()] = code
+        # QBO maps override (treasurer-curated names)
+        Map = self.env['elks.qbo.account.map'].sudo()
+        for m in Map.search([('account_id', '!=', False)]):
+            a = m.account_id
+            code = f"{a.code}{(a.subaccount or '').upper()}"
+            if m.name:
+                lookup[m.name.lower().strip()] = code
+        return lookup
 
     def _build_actuals_csv(self, txns, skipped):
         """Serialize already-parsed txn rows via the common path."""
@@ -1202,8 +1325,14 @@ class QboActualsTransformWizard(models.TransientModel):
                 # run the CoA import first).
                 skipped += 1
                 continue
-            # Content hash for dedup
-            key = f"{t['date'].isoformat()}|{acct_raw}|{amt}"
+            # Content hash for dedup — include Num and Description so
+            # two legitimately-different transactions on the same day
+            # hitting the same account for the same amount don't collide.
+            num = (t.get('num') or '').strip()
+            desc = (t.get('description') or '').strip()
+            name = (t.get('name') or '').strip()
+            key = (f"{t['date'].isoformat()}|{acct_raw}|{amt}|"
+                   f"{num}|{desc[:80]}|{name[:60]}")
             h = hashlib.sha256(key.encode()).hexdigest()[:12]
             entry_number = f"QBO-EXCEL-{h}"
             if entry_number in existing_numbers:
@@ -1228,12 +1357,28 @@ class QboActualsTransformWizard(models.TransientModel):
                 }))
             else:
                 needs_clearing += 1
+            # Rich memo with the QBO identifiers we captured
+            memo_bits = [f"QBO Transaction Detail ({t['date']})"]
+            if t.get('txn_type'):
+                memo_bits.append(t['txn_type'])
+            if t.get('num'):
+                memo_bits.append(f"#{t['num']}")
+            if t.get('name'):
+                memo_bits.append(f"— {t['name']}")
+            if t.get('description'):
+                memo_bits.append(f"— {t['description']}")
+            entry_memo = ' '.join(memo_bits)
+            # Give the primary line a traceable memo too
+            lines[0][2]['memo'] = (
+                f"QBO {acct_raw}"
+                + (f" | #{t['num']}" if t.get('num') else '')
+                + (f" | {t['description'][:60]}" if t.get('description') else '')
+            )
             try:
                 entry = Entry.sudo().create({
                     'entry_number': entry_number,
                     'date': t['date'],
-                    'memo': f"Imported from QBO Transaction Detail "
-                            f"({t['date']})",
+                    'memo': entry_memo,
                     'line_ids': lines,
                 })
                 existing_numbers.add(entry_number)

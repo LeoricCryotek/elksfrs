@@ -371,10 +371,70 @@
         </field>
     </record>
 
+    <!-- Numbered launcher actions: each opens its own focused wizard.
+         The two transform launchers pre-set the report type and hide
+         the toggle via context. -->
+    <record id="qbo_action_import_coa" model="ir.actions.act_window">
+        <field name="name">1. Import Chart of Accounts</field>
+        <field name="res_model">qb.coa.import.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <record id="qbo_action_import_transactions" model="ir.actions.act_window">
+        <field name="name">3. Import Transaction Detail</field>
+        <field name="res_model">elks.qbo.actuals.transform.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+        <field name="context">{
+            'default_report_type': 'actuals',
+            'default_source': 'upload',
+            'default_import_to_odoo': True,
+            'default_prepare_frs_file': 'no',
+            'hide_report_type': True
+        }</field>
+    </record>
+
+    <record id="qbo_action_import_balance_sheet" model="ir.actions.act_window">
+        <field name="name">4. Import Balance Sheet</field>
+        <field name="res_model">elks.qbo.actuals.transform.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+        <field name="context">{
+            'default_report_type': 'balance_sheet',
+            'default_source': 'upload',
+            'default_import_to_odoo': True,
+            'default_prepare_frs_file': 'no',
+            'hide_report_type': True
+        }</field>
+    </record>
+
     <menuitem id="qbo_menu_qbo" name="QuickBooks Online" parent="elksfrs.menu_elksfrs_root" sequence="60" groups="elksfrs.group_elksfrs_user"/>
-    <menuitem id="qbo_menu_expenses" name="Expenses and PO Matching" parent="qbo_menu_qbo" action="qbo_action_expenses"/>
+
+    <!-- Numbered import submenu — 1, 2, 3, 4, (optional transform/FRS) -->
+    <menuitem id="qbo_menu_import" name="Import from QBO"
+              parent="qbo_menu_qbo" sequence="5"/>
+    <menuitem id="qbo_menu_import_1_coa" name="1. Chart of Accounts"
+              parent="qbo_menu_import" action="qbo_action_import_coa"
+              sequence="10" groups="elksfrs.group_elksfrs_manager"/>
+    <menuitem id="qbo_menu_import_2_vendors" name="2. Vendor List"
+              parent="qbo_menu_import"
+              action="action_qbo_vendor_import_wizard"
+              sequence="20" groups="elksfrs.group_elksfrs_manager"/>
+    <menuitem id="qbo_menu_import_3_transactions"
+              name="3. Transaction Detail by Account"
+              parent="qbo_menu_import"
+              action="qbo_action_import_transactions"
+              sequence="30"/>
+    <menuitem id="qbo_menu_import_4_balance_sheet"
+              name="4. Balance Sheet"
+              parent="qbo_menu_import"
+              action="qbo_action_import_balance_sheet"
+              sequence="40"/>
+
+    <menuitem id="qbo_menu_expenses" name="Expenses and PO Matching" parent="qbo_menu_qbo" action="qbo_action_expenses" sequence="50"/>
     <menuitem id="qbo_menu_po_pipeline" name="PO &amp; Payment Pipeline"
               parent="qbo_menu_qbo" action="qbo_action_po_pipeline"
-              sequence="15"/>
-    <menuitem id="qbo_menu_connections" name="Connections and Mapping" parent="qbo_menu_qbo" action="qbo_action_connections" groups="elksfrs.group_elksfrs_manager"/>
+              sequence="60"/>
+    <menuitem id="qbo_menu_connections" name="Connections and Mapping" parent="qbo_menu_qbo" action="qbo_action_connections" sequence="80" groups="elksfrs.group_elksfrs_manager"/>
 </odoo>

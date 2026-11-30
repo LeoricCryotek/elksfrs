@@ -8,8 +8,17 @@
             <form string="Transform QBO Export → FRS CSV">
                 <sheet>
                     <div class="oe_title">
-                        <h1>QBO Export → FRS CSV</h1>
-                        <div class="text-muted">
+                        <h1 invisible="context.get('hide_report_type')">
+                            QBO Export → FRS CSV
+                        </h1>
+                        <h1 invisible="not context.get('hide_report_type') or report_type != 'actuals'">
+                            Step 3 — Import Transaction Detail by Account
+                        </h1>
+                        <h1 invisible="not context.get('hide_report_type') or report_type != 'balance_sheet'">
+                            Step 4 — Import Balance Sheet
+                        </h1>
+                        <div class="text-muted"
+                             invisible="context.get('hide_report_type')">
                             Convert a QuickBooks Online report export into an
                             FRS-ready CSV, named per the Elks convention,
                             ready to email to
@@ -18,6 +27,34 @@
                             step-by-step QBO export guides and the official
                             Grand Lodge reference PDFs.
                         </div>
+                        <div class="text-muted"
+                             invisible="not context.get('hide_report_type') or report_type != 'actuals'">
+                            Upload the Excel export from QBO
+                            <em>Reports → For my accountant → Transaction
+                            Detail by Account</em>. Rows become balanced
+                            journal entries.
+                        </div>
+                        <div class="text-muted"
+                             invisible="not context.get('hide_report_type') or report_type != 'balance_sheet'">
+                            Upload the Excel export from QBO
+                            <em>Reports → Business overview → Balance
+                            Sheet</em>. Balances are cached for the
+                            dashboard's drift tile.
+                        </div>
+                    </div>
+
+                    <div class="alert alert-info"
+                         invisible="not context.get('hide_report_type')"
+                         role="alert">
+                        <strong>Works with the default QBO export</strong> —
+                        no need to customize columns. Best results if you
+                        turn on <em>Gear → Account and Settings → Advanced
+                        → Chart of accounts → Enable account numbers</em>
+                        in QBO once. If you leave it off, this wizard
+                        matches QBO account names to the Elks CoA by name;
+                        any name it doesn't recognize is shown in the
+                        skipped-rows list so you can map it under
+                        <em>QBO → Connections and Mapping</em>.
                     </div>
 
                     <notebook>
@@ -26,12 +63,22 @@
                              ============================================= -->
                         <page string="Transform" name="transform">
                             <group invisible="state != 'draft'">
-                                <group string="Report">
+                                <group string="Report"
+                                       invisible="context.get('hide_report_type')">
                                     <field name="report_type" widget="radio"/>
                                     <field name="lodge_number"/>
                                 </group>
-                                <group string="Data Source">
+                                <group string="Lodge"
+                                       invisible="not context.get('hide_report_type')">
+                                    <field name="lodge_number"/>
+                                    <field name="report_type" invisible="1"/>
+                                </group>
+                                <group string="Data Source"
+                                       invisible="context.get('hide_report_type')">
                                     <field name="source" widget="radio"/>
+                                </group>
+                                <group invisible="not context.get('hide_report_type')">
+                                    <field name="source" invisible="1"/>
                                 </group>
 
                                 <!-- QBO-live branch -->
