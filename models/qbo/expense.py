@@ -42,6 +42,58 @@ class Expense(models.Model):
     restricted_purpose = fields.Text(tracking=True, help='Document how this expense serves the restricted purpose; requires human review.')
     state = fields.Selection([('review', 'Needs Review'), ('approval', 'Awaiting Purchase Approval'),
                               ('ready', 'Ready to Record'), ('recorded', 'Recorded in FRS')], compute='_compute_state')
+
+    # ------------------------------------------------------------------
+    # PO-pipeline status fields (surface what's on the linked PO so a
+    # treasurer can filter at the expense list level without opening
+    # each PO).
+    # ------------------------------------------------------------------
+    po_state = fields.Selection(
+        related='purchase_id.state', string='PO Status', store=True,
+        readonly=True,
+    )
+    po_printed = fields.Boolean(
+        string='PO Printed?', compute='_compute_po_pipeline', store=True,
+        help="True once the PO has been printed or had its PDF rendered.",
+    )
+    po_printed_date = fields.Datetime(
+        related='purchase_id.x_printed_date', string='PO Printed On',
+        store=True, readonly=True,
+    )
+    po_paid_status = fields.Selection(
+        related='purchase_id.x_paid_status', string='PO Payment Status',
+        readonly=True,
+    )
+    pipeline_stage = fields.Selection([
+        ('no_po', 'No PO yet'),
+        ('po_draft', 'PO Draft / RFQ'),
+        ('po_awaiting_print', 'PO Confirmed, Not Printed'),
+        ('po_printed_unpaid', 'PO Printed, Awaiting Payment'),
+        ('po_paid_not_recorded', 'Paid, Not Yet in FRS'),
+        ('frs_recorded', 'Recorded in FRS'),
+    ], string='Pipeline Stage', compute='_compute_po_pipeline', store=True,
+       help="Single-field view of where this charge is in the "
+            "expense → PO → paid → FRS pipeline.")
+
+    @api.depends('purchase_id', 'purchase_id.state',
+                 'purchase_id.x_printed_count',
+                 'purchase_id.x_paid_status', 'journal_id')
+    def _compute_po_pipeline(self):
+        for rec in self:
+            po = rec.purchase_id
+            rec.po_printed = bool(po and po.x_printed_count)
+            if rec.journal_id:
+                rec.pipeline_stage = 'frs_recorded'
+            elif not po:
+                rec.pipeline_stage = 'no_po'
+            elif po.state in ('draft', 'sent'):
+                rec.pipeline_stage = 'po_draft'
+            elif not rec.po_printed:
+                rec.pipeline_stage = 'po_awaiting_print'
+            elif po.x_paid_status not in ('paid',):
+                rec.pipeline_stage = 'po_printed_unpaid'
+            else:
+                rec.pipeline_stage = 'po_paid_not_recorded'
     _unique = models.Constraint('UNIQUE(connection_id, qbo_id)', 'This QuickBooks expense is already imported.')
 
     # ------------------------------------------------------------------

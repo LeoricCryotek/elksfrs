@@ -113,9 +113,29 @@
     </record>
     <record id="qbo_expense_list" model="ir.ui.view">
         <field name="name">elks.qbo.expense.list</field><field name="model">elks.qbo.expense</field>
-        <field name="arch" type="xml"><list create="0" delete="0" decoration-warning="state == 'review'">
-            <field name="date"/><field name="name"/><field name="partner_id"/><field name="amount" sum="Total"/>
-            <field name="currency_id" column_invisible="1"/><field name="purchase_id"/><field name="journal_id"/><field name="state"/>
+        <field name="arch" type="xml"><list create="0" delete="0"
+                decoration-warning="state == 'review'"
+                decoration-success="pipeline_stage == 'frs_recorded'"
+                decoration-muted="po_state == 'cancel'">
+            <field name="date"/>
+            <field name="name"/>
+            <field name="partner_id"/>
+            <field name="amount" sum="Total"/>
+            <field name="currency_id" column_invisible="1"/>
+            <field name="purchase_id"/>
+            <field name="po_state" optional="show"/>
+            <field name="po_printed" optional="show" widget="boolean_toggle"
+                   readonly="1"/>
+            <field name="po_paid_status" optional="show" widget="badge"
+                   decoration-success="po_paid_status == 'paid'"
+                   decoration-warning="po_paid_status in ('partial','in_progress')"
+                   decoration-danger="po_paid_status == 'unpaid'"/>
+            <field name="pipeline_stage" widget="badge"
+                   decoration-info="pipeline_stage in ('po_draft','po_awaiting_print')"
+                   decoration-warning="pipeline_stage in ('po_printed_unpaid','po_paid_not_recorded','no_po')"
+                   decoration-success="pipeline_stage == 'frs_recorded'"/>
+            <field name="journal_id" optional="hide"/>
+            <field name="state" optional="hide"/>
         </list></field>
     </record>
     <record id="qbo_expense_form" model="ir.ui.view">
@@ -260,7 +280,101 @@
         <field name="res_model">elks.qbo.connection</field><field name="view_mode">list,form</field></record>
     <record id="qbo_action_expenses" model="ir.actions.act_window"><field name="name">QuickBooks Expenses</field>
         <field name="res_model">elks.qbo.expense</field><field name="view_mode">list,form</field></record>
+
+    <!-- Expense search view: pipeline-stage filters -->
+    <record id="qbo_expense_search" model="ir.ui.view">
+        <field name="name">elks.qbo.expense.search</field>
+        <field name="model">elks.qbo.expense</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="partner_id"/>
+                <field name="purchase_id"/>
+                <field name="journal_id"/>
+                <filter name="stage_no_po" string="No PO yet"
+                        domain="[('pipeline_stage', '=', 'no_po')]"/>
+                <filter name="stage_draft" string="PO Draft / RFQ"
+                        domain="[('pipeline_stage', '=', 'po_draft')]"/>
+                <filter name="stage_unprinted" string="Confirmed, Not Printed"
+                        domain="[('pipeline_stage', '=', 'po_awaiting_print')]"/>
+                <filter name="stage_unpaid" string="Printed, Awaiting Payment"
+                        domain="[('pipeline_stage', '=', 'po_printed_unpaid')]"/>
+                <filter name="stage_paid_not_recorded"
+                        string="Paid, Not Yet in FRS"
+                        domain="[('pipeline_stage', '=', 'po_paid_not_recorded')]"/>
+                <filter name="stage_recorded" string="Recorded in FRS"
+                        domain="[('pipeline_stage', '=', 'frs_recorded')]"/>
+                <separator/>
+                <filter name="needs_action" string="Needs Action"
+                        domain="[('pipeline_stage', 'in',
+                                 ('no_po','po_draft','po_awaiting_print',
+                                  'po_printed_unpaid','po_paid_not_recorded'))]"/>
+                <group>
+                    <filter name="group_stage" string="Pipeline Stage"
+                            context="{'group_by': 'pipeline_stage'}"/>
+                    <filter name="group_po_state" string="PO Status"
+                            context="{'group_by': 'po_state'}"/>
+                    <filter name="group_vendor" string="Vendor"
+                            context="{'group_by': 'partner_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- PO Pipeline action: same expenses, defaulted to "Needs Action" -->
+    <record id="qbo_action_po_pipeline" model="ir.actions.act_window">
+        <field name="name">PO &amp; Payment Pipeline</field>
+        <field name="res_model">elks.qbo.expense</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="qbo_expense_search"/>
+        <field name="context">{'search_default_needs_action': 1,
+                               'search_default_group_stage': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Everything looks settled — no QuickBooks charges are waiting
+                on a PO, a print, a payment, or an FRS record.
+            </p>
+        </field>
+    </record>
+
+    <!-- PO form extension: print tracker + buttons -->
+    <record id="qbo_purchase_form_tracking" model="ir.ui.view">
+        <field name="name">purchase.order.form.print.tracking</field>
+        <field name="model">purchase.order</field>
+        <field name="inherit_id" ref="purchase.purchase_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="action_mark_printed" type="object"
+                        string="Mark as Printed" icon="fa-print"
+                        groups="elksfrs.group_elksfrs_user"/>
+            </xpath>
+            <xpath expr="//sheet" position="inside">
+                <group string="Elks FRS Tracking"
+                       groups="elksfrs.group_elksfrs_user">
+                    <group>
+                        <field name="x_printed_date" readonly="1"/>
+                        <field name="x_printed_by" readonly="1"/>
+                        <field name="x_printed_count" readonly="1"/>
+                    </group>
+                    <group>
+                        <field name="x_paid_status" widget="badge"
+                               decoration-success="x_paid_status == 'paid'"
+                               decoration-warning="x_paid_status in ('partial','in_progress')"
+                               decoration-danger="x_paid_status == 'unpaid'"/>
+                        <field name="x_frs_recorded" widget="boolean_toggle"
+                               readonly="1"/>
+                        <field name="x_journal_entry_ids" widget="many2many_tags"
+                               readonly="1"/>
+                    </group>
+                </group>
+            </xpath>
+        </field>
+    </record>
+
     <menuitem id="qbo_menu_qbo" name="QuickBooks Online" parent="elksfrs.menu_elksfrs_root" sequence="60" groups="elksfrs.group_elksfrs_user"/>
     <menuitem id="qbo_menu_expenses" name="Expenses and PO Matching" parent="qbo_menu_qbo" action="qbo_action_expenses"/>
+    <menuitem id="qbo_menu_po_pipeline" name="PO &amp; Payment Pipeline"
+              parent="qbo_menu_qbo" action="qbo_action_po_pipeline"
+              sequence="15"/>
     <menuitem id="qbo_menu_connections" name="Connections and Mapping" parent="qbo_menu_qbo" action="qbo_action_connections" groups="elksfrs.group_elksfrs_manager"/>
 </odoo>
