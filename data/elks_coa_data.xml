@@ -286,6 +286,13 @@
             <field name="department_id" ref="dept_balance_sheet"/>
             <field name="note">This is the primary unrestricted equity account. In QuickBooks, this is automatically maintained and cannot be deleted.</field>
         </record>
+        <record id="acct_29999" model="elks.account">
+            <field name="code">29999</field>
+            <field name="name">QBO Import Clearing</field>
+            <field name="account_type">equity</field>
+            <field name="department_id" ref="dept_balance_sheet"/>
+            <field name="note">Offsetting account used by the QuickBooks Online import wizard. Each imported transaction posts the account hit on one leg and this clearing account on the other so entries balance and auto-post. Should reconcile to $0 once a full import run is complete. Override the code in Lodge Settings if your CoA already uses 29999 for something else.</field>
+        </record>
 
         <!-- ============================================= -->
         <!-- 30xxx - LODGE OPERATIONS                      -->

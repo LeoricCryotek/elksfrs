@@ -114,8 +114,102 @@
                              ============================================= -->
                         <page string="Instructions" name="instructions">
 
+                            <!-- =========================================
+                                 Quick-start: what to pull from QBO to
+                                 keep Odoo in sync with QuickBooks Online
+                                 ========================================= -->
+                            <h2 class="mt-2">
+                                <i class="fa fa-cloud-download" title="Sync"/>
+                                Keeping Odoo in sync with QuickBooks Online
+                            </h2>
+                            <p>
+                                Four QBO exports keep Odoo mirrored. Do them
+                                in the order below the first time. After that,
+                                only <strong>Transaction Detail</strong> and
+                                <strong>Balance Sheet</strong> are needed each
+                                month — the other two only when the CoA or
+                                vendor list changes.
+                            </p>
+                            <div class="table-responsive">
+                                <table class="table table-sm table-bordered">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>#</th>
+                                            <th>QBO Report</th>
+                                            <th>Where in QBO</th>
+                                            <th>When</th>
+                                            <th>Where to load in Odoo</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr>
+                                            <td>1</td>
+                                            <td><strong>Chart of Accounts</strong></td>
+                                            <td>Accounting → Chart of Accounts → printer icon → Export to Excel</td>
+                                            <td>First sync, then whenever you add or rename an account</td>
+                                            <td>FRS → QB CoA Import Wizard</td>
+                                        </tr>
+                                        <tr>
+                                            <td>2</td>
+                                            <td><strong>Vendor List</strong></td>
+                                            <td>Expenses → Vendors → ⚙ gear → Export to Excel</td>
+                                            <td>First sync, then whenever new vendors appear</td>
+                                            <td>QuickBooks Online → Connections and Mapping → Vendor Maps</td>
+                                        </tr>
+                                        <tr>
+                                            <td>3</td>
+                                            <td><strong>Transaction Detail by Account</strong></td>
+                                            <td>Reports → For my accountant → Transaction Detail by Account</td>
+                                            <td>Every month (or YTD when catching up)</td>
+                                            <td><em>This wizard</em> → Report Type = <strong>Actuals</strong></td>
+                                        </tr>
+                                        <tr>
+                                            <td>4</td>
+                                            <td><strong>Balance Sheet</strong></td>
+                                            <td>Reports → Business overview → Balance Sheet</td>
+                                            <td>Every month (as of the last day)</td>
+                                            <td><em>This wizard</em> → Report Type = <strong>Balance Sheet</strong></td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <div class="alert alert-warning" role="alert">
+                                <strong>First-time setup:</strong>
+                                <ol class="mb-0">
+                                    <li>Make sure account <code>29999 QBO Import Clearing</code>
+                                        exists in your CoA (auto-created on upgrade; verify
+                                        in <em>FRS → Chart of Accounts</em>). If yours uses a
+                                        different code for a clearing account, change
+                                        <em>QBO Import Clearing GL Code</em> in
+                                        <em>FRS → Settings</em>.</li>
+                                    <li>Run the CoA import first, then vendors, then
+                                        Transaction Detail, then Balance Sheet.</li>
+                                    <li>Check the <em>Business at a Glance</em> dashboard —
+                                        the drift column should show ≈$0 for each bank
+                                        account.</li>
+                                </ol>
+                            </div>
+
+                            <div class="alert alert-info" role="alert">
+                                <strong>Where imported data lands in Odoo:</strong>
+                                <ul class="mb-0">
+                                    <li><strong>Transaction Detail</strong> → balanced
+                                        journal entries at <em>FRS → Journal Entries</em>,
+                                        auto-posted when the clearing account exists.</li>
+                                    <li><strong>Balance Sheet</strong> → cached balances on
+                                        <em>QuickBooks Online → Connections and Mapping →
+                                        Account Maps</em>; surfaced on the FRS dashboard's
+                                        <em>Bank Accounts</em> tile with a drift column.</li>
+                                    <li><strong>CoA / Vendors</strong> → populate the
+                                        Elks Chart of Accounts and vendor-mapping table so
+                                        Transaction Detail rows don't skip with
+                                        "account not found" or land with blank vendors.</li>
+                                </ul>
+                            </div>
+
                             <!-- QBO Actuals instructions -->
-                            <h3 class="mt-2">
+                            <h3 class="mt-4">
                                 <i class="fa fa-list-ol" title="Steps"/>
                                 Pulling the Actuals report from QuickBooks Online
                             </h3>

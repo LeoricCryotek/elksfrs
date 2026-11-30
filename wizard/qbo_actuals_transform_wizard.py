@@ -1278,10 +1278,14 @@ class QboActualsTransformWizard(models.TransientModel):
         Conn = self.env['elks.qbo.connection']
         Map = self.env['elks.qbo.account.map']
         Account = self.env['elks.account']
-        conn = Conn.sudo().search([], limit=1)
+        # Prefer a connection for the current company; fall back to
+        # any existing one; only create a placeholder when NONE exists
+        # anywhere (UNIQUE(company_id) would otherwise reject a dup).
+        conn = Conn.sudo().search(
+            [('company_id', '=', self.env.company.id)], limit=1)
         if not conn:
-            # No connection record exists — create a placeholder for
-            # Excel-only imports so the map rows have a parent.
+            conn = Conn.sudo().search([], limit=1)
+        if not conn:
             conn = Conn.sudo().create({
                 'name': 'Excel Import (no API)',
                 'environment': 'production',
