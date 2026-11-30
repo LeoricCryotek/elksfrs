@@ -1281,16 +1281,28 @@ class QboActualsTransformWizard(models.TransientModel):
         # Prefer a connection for the current company; fall back to
         # any existing one; only create a placeholder when NONE exists
         # anywhere (UNIQUE(company_id) would otherwise reject a dup).
-        conn = Conn.sudo().search(
+        conn = Conn.sudo().with_context(active_test=False).search(
             [('company_id', '=', self.env.company.id)], limit=1)
         if not conn:
-            conn = Conn.sudo().search([], limit=1)
+            conn = Conn.sudo().with_context(active_test=False).search(
+                [], limit=1)
         if not conn:
-            conn = Conn.sudo().create({
-                'name': 'Excel Import (no API)',
-                'environment': 'production',
-                'company_id': self.env.company.id,
-            })
+            try:
+                conn = Conn.sudo().create({
+                    'name': 'Excel Import (no API)',
+                    'environment': 'production',
+                    'company_id': self.env.company.id,
+                })
+            except Exception as exc:  # noqa: BLE001
+                # UNIQUE(company_id) tripped — a connection exists we
+                # couldn't see (odd record-rule state). Re-search as
+                # superuser with no filters and reuse whatever is there.
+                _logger.warning(
+                    'QBO connection create fell back after error: %s', exc)
+                conn = Conn.sudo().with_context(
+                    active_test=False).search([], limit=1)
+                if not conn:
+                    raise
         existing_accts = {
             (a.code, (a.subaccount or '')): a
             for a in Account.sudo().search([])
