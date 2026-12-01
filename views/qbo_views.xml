@@ -31,14 +31,14 @@
                     Connect/Disconnect buttons intentionally hidden.
                 </div>
 
-                <div class="alert alert-info" invisible="purchase_workflow_available">
+                <div class="alert alert-info" role="alert" invisible="purchase_workflow_available">
                     Install Elks Lodge Purchase Requests to enable purchase
                     approvals and PO matching. QuickBooks imports remain
                     available.
                 </div>
 
                 <!-- Pending review banner -->
-                <div class="alert alert-warning"
+                <div class="alert alert-warning" role="alert"
                      invisible="pending_review_count == 0">
                     <strong>
                         <field name="pending_review_count" readonly="1" nolabel="1"/>
@@ -154,7 +154,7 @@
                     FRS or create a PO.
                 </div>
 
-                <div class="alert alert-info" invisible="purchase_workflow_available">
+                <div class="alert alert-info" role="alert" invisible="purchase_workflow_available">
                     Install Elks Lodge Purchase Requests to enable purchase
                     approvals and PO matching. QuickBooks imports remain
                     available.
@@ -363,7 +363,7 @@
 
     <record id="qbo_action_import_transactions" model="ir.actions.act_window">
         <field name="name">3. Import Transaction Detail</field>
-        <field name="res_model">elks.qbo.actuals.transform.wizard</field>
+        <field name="res_model">qbo.actuals.transform.wizard</field>
         <field name="view_mode">form</field>
         <field name="target">new</field>
         <field name="context">{
@@ -377,7 +377,7 @@
 
     <record id="qbo_action_import_balance_sheet" model="ir.actions.act_window">
         <field name="name">4. Import Balance Sheet</field>
-        <field name="res_model">elks.qbo.actuals.transform.wizard</field>
+        <field name="res_model">qbo.actuals.transform.wizard</field>
         <field name="view_mode">form</field>
         <field name="target">new</field>
         <field name="context">{
