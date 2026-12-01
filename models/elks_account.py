@@ -46,6 +46,8 @@ class ElksAccount(models.Model):
     _description = "Elks Uniform Chart of Accounts"
     _order = "code"
     _rec_name = "display_name"
+    # Let dropdowns match on the account number as well as the name.
+    _rec_names_search = ["code", "name"]
 
     code = fields.Char(
         "Account Number", required=True, index=True,

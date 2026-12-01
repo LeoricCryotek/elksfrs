@@ -32,6 +32,11 @@ class QboVendorImportWizard(models.TransientModel):
         help="Vendor maps attach to this connection. Defaults to your "
              "company's existing QBO connection.",
     )
+    auto_create_partners = fields.Boolean(
+        "Auto-create missing vendor contacts", default=True,
+        help="Link each QBO vendor to an existing Odoo contact with the "
+             "same name; create a new vendor contact when none exists.",
+    )
     created_count = fields.Integer("Created", readonly=True)
     updated_count = fields.Integer("Updated", readonly=True)
     skipped_count = fields.Integer("Skipped", readonly=True)
@@ -177,23 +182,34 @@ class QboVendorImportWizard(models.TransientModel):
             else:
                 skipped += 1
 
+        partner_msg = ''
+        if self.auto_create_partners:
+            pending = Map.search([
+                ('connection_id', '=', self.connection_id.id),
+                ('partner_id', '=', False),
+            ])
+            before = len(pending)
+            if pending:
+                pending.action_create_partners()
+            partner_msg = (f" {before} vendor(s) linked to or created as "
+                           f"Odoo contacts.")
         unmapped = Map.search_count([
             ('connection_id', '=', self.connection_id.id),
             ('partner_id', '=', False),
         ])
         html = (
-            f"<div class='alert alert-success'>"
+            f"<div class='alert alert-success' role='status'>"
             f"<strong>Imported {len(rows)} QBO vendors.</strong> "
             f"Created {created}, updated {updated}, unchanged {skipped}."
+            f"{partner_msg}"
             f"</div>"
         )
         if unmapped:
             html += (
-                f"<div class='alert alert-warning'>"
+                f"<div class='alert alert-warning' role='status'>"
                 f"<strong>{unmapped} vendors still need a partner.</strong> "
-                f"Open <em>QuickBooks Online → Account &amp; Vendor Mapping</em>, "
-                f"click the connection, go to the Vendors tab, and set the "
-                f"Partner column on any blank rows."
+                f"Open <em>QuickBooks Online → Vendor Mapping</em> and click "
+                f"<em>Link / Create Vendor Contacts</em>."
                 f"</div>"
             )
         self.write({

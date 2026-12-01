@@ -29,6 +29,7 @@
                                    options="{'no_create': True}"/>
                             <field name="source_file" filename="source_filename"/>
                             <field name="source_filename" invisible="1"/>
+                            <field name="auto_create_partners"/>
                         </group>
                     </group>
                     <group invisible="state != 'done'">

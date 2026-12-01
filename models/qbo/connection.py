@@ -509,33 +509,56 @@ class AccountMap(models.Model):
     source_type = fields.Char(readonly=True)
     account_id = fields.Many2one('elks.account', domain="[('is_header', '=', False)]")
 
-    @api.model
     def action_auto_map_from_coa(self):
-        """Link every unmapped row to the Elks CoA account whose code
-        matches the code embedded in qbo_id ('EXCEL-10201') or name."""
+        """Link unmapped rows (selected ones, or all if none selected) to
+        the Elks CoA account whose code matches the code embedded in
+        qbo_id ('EXCEL-10201') or name."""
         import re
         Account = self.env['elks.account'].sudo()
         by_key = {(a.code, (a.subaccount or '').upper()): a
                   for a in Account.search([])}
-        rows = self.sudo().search([('account_id', '=', False)])
-        linked = 0
+        rows = (self or self.search([])).sudo().filtered(
+            lambda r: not r.account_id)
+        type_for = self.env['qb.coa.import.wizard']._prefix_type_fallback
+        linked = created = 0
         for m in rows:
-            text = (m.qbo_id or '').replace('EXCEL-', '') + ' ' + (m.name or '')
-            hit = re.search(r'(?<!\d)(\d{5})([A-Za-z0-9]{0,2})(?!\d)', text)
+            code_src = (m.qbo_id or '').replace('EXCEL-', '')
+            hit = re.match(r'\s*(\d{5})([A-Za-z0-9]{0,2})\b', code_src) or \
+                re.search(r'(?<!\d)(\d{5})([A-Za-z0-9]{0,2})(?!\w)',
+                          m.name or '')
             if not hit:
                 continue
             base, sub = hit.group(1), hit.group(2).upper()
-            acct = by_key.get((base, sub)) or by_key.get((base, ''))
-            if acct:
-                m.write({'account_id': acct.id, 'name': acct.display_name})
-                linked += 1
+            acct = by_key.get((base, sub))
+            if not acct and not sub:
+                acct = by_key.get((base, ''))
+            if not acct:
+                # Not in the Elks CoA yet — create it from the QBO label.
+                label = re.sub(r'^\s*\d{5}[A-Za-z0-9]{0,2}\s*', '',
+                               m.name or '').strip()
+                atype = type_for(base)
+                if not atype:
+                    continue
+                acct = Account.create({
+                    'code': base,
+                    'subaccount': sub or False,
+                    'name': label or f'Account {base}{sub}',
+                    'account_type': atype,
+                    'note': 'Auto-created from QBO Balance Sheet import.',
+                })
+                by_key[(base, sub)] = acct
+                created += 1
+            m.write({'account_id': acct.id, 'name': acct.display_name})
+            linked += 1
         return {
             'type': 'ir.actions.client', 'tag': 'display_notification',
             'params': {
                 'title': _('Auto-map complete'),
-                'message': _('%(n)s account(s) linked to the Elks CoA. '
-                             '%(left)s still unmapped.') % {
-                    'n': linked, 'left': len(rows) - linked},
+                'message': _('%(n)s account(s) linked (%(c)s new CoA '
+                             'account(s) created). %(left)s still '
+                             'unmapped.') % {
+                    'n': linked, 'c': created,
+                    'left': len(rows) - linked},
                 'type': 'success', 'sticky': False,
                 'next': {'type': 'ir.actions.client', 'tag': 'reload'},
             },

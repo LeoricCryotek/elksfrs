@@ -747,7 +747,8 @@ def _extract_balance_sheet_rows(rows, name_lookup=None):
                 'reason': f"found account {acct} but no numeric balance",
             })
             continue
-        out.append({'account': acct, 'amount': balance})
+        out.append({'account': acct, 'amount': balance,
+                    'label': first_cell})
     return out, skipped
 
 
@@ -1486,7 +1487,8 @@ class QboActualsTransformWizard(models.TransientModel):
                 m = Map.sudo().create({
                     'connection_id': conn.id,
                     'qbo_id': qbo_id,
-                    'name': (acct_rec.display_name if acct_rec else acct_raw),
+                    'name': (acct_rec.display_name if acct_rec
+                             else (a.get('label') or acct_raw)),
                     'source_type': 'Bank' if base.startswith('10') else '',
                     'account_id': acct_rec.id if acct_rec else False,
                 })
@@ -1500,6 +1502,10 @@ class QboActualsTransformWizard(models.TransientModel):
             if acct_rec and not m.account_id:
                 vals['account_id'] = acct_rec.id
                 vals['name'] = acct_rec.display_name
+            elif not m.account_id and a.get('label') and m.name == acct_raw:
+                # Upgrade bare-code names ("10201") to the full QBO label
+                # so auto-map can create a properly named CoA account.
+                vals['name'] = a['label']
             m.sudo().write(vals)
             updated += 1
         return {'created': 0, 'posted': 0, 'draft': 0,
