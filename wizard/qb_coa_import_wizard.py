@@ -118,6 +118,7 @@ _DEPT_PREFIX_MAP = [
 # Code prefix → account_type fallback if CSV type columns are missing/blank
 _PREFIX_TYPE_FALLBACK = [
     ('10', 'asset'),
+    ('11', 'asset'),       # clearing accounts (11000, 11001)
     ('15', 'fixed_asset'),
     ('20', 'payable'),
     ('21', 'liability'),

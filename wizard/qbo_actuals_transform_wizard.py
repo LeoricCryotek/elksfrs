@@ -701,6 +701,15 @@ def _extract_balance_sheet_rows(rows, name_lookup=None):
                     acct = _find_account_in_text(str(cell))
                     if acct:
                         break
+        if not acct:
+            # Bank-feed / card accounts with no GL number, e.g.
+            # "ENTERTAINMENT CHECKING (0043)". Keyed by the last-4 so
+            # the treasurer can map them once on the Account Mapping
+            # list. Checked before the name lookup so a mapped feed row
+            # never overwrites the numbered account's cached balance.
+            feed = re.search(r'\((\d{4})\)\s*$', first_cell)
+            if feed:
+                acct = f"FEED-{feed.group(1)}"
         if not acct and name_lookup:
             # QBO default export: no account numbers at all. Try to
             # match the first-cell text (stripping indent + section
@@ -1476,10 +1485,18 @@ class QboActualsTransformWizard(models.TransientModel):
         now = fields.Datetime.now()
         for a in accounts:
             acct_raw = a['account']
-            base, sub = acct_raw, ''
-            if len(acct_raw) > 5 and acct_raw[:5].isdigit():
-                base, sub = acct_raw[:5], acct_raw[5:7].upper()
-            acct_rec = existing_accts.get((base, sub)) or existing_accts.get((base, ''))
+            if acct_raw.startswith('FEED-'):
+                # Unnumbered bank-feed account: reuse the legacy
+                # EXCEL-<last4> row if present so prior mapping sticks.
+                acct_raw = acct_raw[5:]
+                acct_rec = False
+                base = ''
+            else:
+                base, sub = acct_raw, ''
+                if len(acct_raw) > 5 and acct_raw[:5].isdigit():
+                    base, sub = acct_raw[:5], acct_raw[5:7].upper()
+                acct_rec = (existing_accts.get((base, sub))
+                            or existing_accts.get((base, '')))
             qbo_id = f'EXCEL-{acct_raw}'
             m = existing_maps.get(qbo_id)
             if not m:
@@ -1502,6 +1519,12 @@ class QboActualsTransformWizard(models.TransientModel):
             if acct_rec and not m.account_id:
                 vals['account_id'] = acct_rec.id
                 vals['name'] = acct_rec.display_name
+            elif a['account'].startswith('FEED-') and a.get('label'):
+                # Feed rows: always carry the exact QBO label so the
+                # Transaction Detail importer can resolve that section
+                # header by name once the row is mapped.
+                vals['name'] = a['label']
+                vals['source_type'] = 'Bank'
             elif not m.account_id and a.get('label') and m.name == acct_raw:
                 # Upgrade bare-code names ("10201") to the full QBO label
                 # so auto-map can create a properly named CoA account.
