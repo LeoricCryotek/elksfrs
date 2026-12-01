@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     "name": "Elks FRS - Financial Reporting System",
-    "version": "19.0.3.5.4",
+    "version": "19.0.3.6.0",
     "category": "Accounting",
     "summary": "Elks Lodge General Ledger, Chart of Accounts, Dues Processing, and FRS CSV exports",
     "description": """
@@ -54,6 +54,7 @@ Features:
         "wizard/qbo_actuals_transform_wizard_views.xml",
         "wizard/journal_po_match_wizard_views.xml",
         "wizard/qbo_vendor_import_wizard_views.xml",
+        "wizard/qbo_purge_confirm_wizard_views.xml",
         "views/elks_budget_amendment_views.xml",
         "views/elks_account_views.xml",
         "views/elks_journal_views.xml",

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_qbo_purge_confirm_wizard_form" model="ir.ui.view">
+        <field name="name">elks.qbo.purge.confirm.wizard.form</field>
+        <field name="model">elks.qbo.purge.confirm.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Purge Sandbox QBO Expenses">
+                <sheet>
+                    <div class="alert alert-danger" role="alert">
+                        <strong>This permanently deletes QuickBooks
+                        expense records.</strong> Any row that has
+                        <em>not</em> been recorded to the FRS ledger
+                        (no linked journal entry) will be wiped.
+                        Journalized expenses are kept — those represent
+                        real audit trail.
+                    </div>
+                    <group>
+                        <field name="unrecorded_count" readonly="1"/>
+                        <field name="journalized_count" readonly="1"/>
+                    </group>
+                    <group>
+                        <field name="i_understand"/>
+                    </group>
+                    <div class="alert alert-info" role="alert"
+                         invisible="unrecorded_count == 0">
+                        Clicking <strong>Purge Now</strong> will delete
+                        <field name="unrecorded_count" readonly="1" nolabel="1"/>
+                        record(s) immediately. There is no undo.
+                    </div>
+                    <div class="alert alert-success" role="alert"
+                         invisible="unrecorded_count != 0">
+                        Nothing to purge — no unrecorded QBO expenses
+                        currently exist.
+                    </div>
+                </sheet>
+                <footer>
+                    <button name="action_confirm_purge" type="object"
+                            string="Purge Now" class="btn-danger"
+                            invisible="not i_understand or unrecorded_count == 0"
+                            confirm="FINAL CHECK — this deletes records permanently and cannot be undone. Proceed?"/>
+                    <button string="Cancel" class="btn-secondary"
+                            special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

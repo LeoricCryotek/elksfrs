@@ -416,12 +416,6 @@
     <menuitem id="qbo_menu_po_pipeline" name="PO &amp; Payment Pipeline"
               parent="qbo_menu_qbo" action="qbo_action_po_pipeline"
               sequence="60"/>
-    <menuitem id="qbo_menu_account_maps" name="Account Mapping"
-              parent="qbo_menu_qbo" action="qbo_action_account_maps"
-              sequence="70" groups="elksfrs.group_elksfrs_manager"/>
-    <menuitem id="qbo_menu_vendor_maps" name="Vendor Mapping"
-              parent="qbo_menu_qbo" action="qbo_action_vendor_maps"
-              sequence="75" groups="elksfrs.group_elksfrs_manager"/>
     <menuitem id="qbo_menu_connections" name="Connection Record (advanced)"
               parent="qbo_menu_qbo" action="qbo_action_connections"
               sequence="85" groups="base.group_system"/>
@@ -516,16 +510,33 @@
         <field name="state">code</field>
         <field name="code">action = model.action_purge_sandbox_leftovers()</field>
     </record>
-    <record id="qbo_action_purge_orphans_window" model="ir.actions.server">
+
+    <!-- Confirm-prompt wrapper for the "Purge Sandbox Expenses" menu.
+         ir.actions.server has no confirm= field, so we wrap the
+         server action in an act_window pointing at a tiny TransientModel
+         that shows a scary message and only fires the purge on an
+         explicit button click. -->
+    <record id="qbo_action_purge_orphans_window" model="ir.actions.act_window">
         <field name="name">Purge Sandbox QBO Expenses</field>
-        <field name="model_id" ref="model_elks_qbo_expense"/>
-        <field name="state">code</field>
-        <field name="code">action = model.action_purge_sandbox_leftovers()</field>
+        <field name="res_model">elks.qbo.purge.confirm.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
     </record>
+
+    <!-- Account Mapping / Vendor Mapping menus live under QBO -->
+    <menuitem id="qbo_menu_account_maps" name="Account Mapping"
+              parent="qbo_menu_qbo" action="qbo_action_account_maps"
+              sequence="70" groups="elksfrs.group_elksfrs_manager"/>
+    <menuitem id="qbo_menu_vendor_maps" name="Vendor Mapping"
+              parent="qbo_menu_qbo" action="qbo_action_vendor_maps"
+              sequence="75" groups="elksfrs.group_elksfrs_manager"/>
+
+    <!-- Purge moved to Configuration (admin-only) with a confirmation
+         wizard in front of it. -->
     <menuitem id="qbo_menu_purge_orphans"
-              name="Purge Sandbox Expenses"
-              parent="qbo_menu_qbo"
+              name="Purge Sandbox QBO Expenses"
+              parent="elksfrs.menu_elksfrs_config"
               action="qbo_action_purge_orphans_window"
-              sequence="90"
+              sequence="900"
               groups="base.group_system"/>
 </odoo>
