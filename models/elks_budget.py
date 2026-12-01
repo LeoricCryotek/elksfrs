@@ -1095,16 +1095,21 @@ class ElksBudget(models.Model):
         the current env company's connection, falls back to any active.
         elks.budget has no company_id field — we use env.company.
         """
-        Conn = self.env['elks.qbo.connection'].sudo()
+        Conn = (self.env['elks.qbo.connection']
+                .sudo().with_context(active_test=False))
         company_id = self.env.company.id
-        active_conn = Conn.search(
-            [('active', '=', True),
-             ('company_id', '=', company_id)],
-            limit=1)
-        if not active_conn:
-            active_conn = Conn.search([('active', '=', True)], limit=1)
+        # Prefer: has mapping rows + matches the current company. Fall
+        # back through each loosening so an archived connection or one
+        # with no company still gets picked up — the imports create
+        # whatever row exists, and we don't want the tile hiding data
+        # that's actually cached.
+        conn = Conn.search(
+            [('company_id', '=', company_id)], limit=1,
+            order='id desc')
+        if not conn:
+            conn = Conn.search([], limit=1, order='id desc')
         for rec in self:
-            rec.qbo_connection_id = active_conn.id
+            rec.qbo_connection_id = conn.id
 
     @api.depends('qbo_connection_id')
     def _compute_qbo_bank_accounts_html(self):

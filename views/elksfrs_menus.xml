@@ -161,42 +161,15 @@
               action="action_frs_export_wizard"
               sequence="30"/>
 
-    <menuitem id="menu_elksfrs_qbo_actuals_transform"
-              name="QBO Export → FRS CSV"
-              parent="menu_elksfrs_reporting"
-              action="action_qbo_actuals_transform_wizard"
-              sequence="32"/>
-
-    <!-- ===== Import ===== -->
-    <menuitem id="menu_elksfrs_import"
-              name="Import"
-              parent="menu_elksfrs_root"
-              groups="group_elksfrs_manager"
-              sequence="30"/>
-
-    <menuitem id="menu_elksfrs_import_qb"
-              name="Import from QuickBooks"
-              parent="menu_elksfrs_import"
-              action="action_qb_import_wizard"
-              sequence="10"/>
-
-    <menuitem id="menu_elksfrs_import_clover"
-              name="Import from Clover POS"
-              parent="menu_elksfrs_import"
-              action="action_clover_import_wizard"
-              sequence="20"/>
-
-    <menuitem id="menu_elksfrs_import_clms_payments"
-              name="Import CLMS Dues Payments"
-              parent="menu_elksfrs_import"
-              action="action_clms_payment_import_wizard"
-              sequence="30"/>
-
-    <menuitem id="menu_elksfrs_import_qb_coa"
-              name="Import Chart of Accounts (QB CSV)"
-              parent="menu_elksfrs_import"
-              action="action_qb_coa_import_wizard"
-              sequence="5"/>
+    <!-- QBO transform wizard under FRS Reporting removed — replaced by
+         the numbered submenu under QuickBooks Online → Import from QBO.
+         Top-level Import menu removed for the same reason. The actions
+         themselves (action_qb_import_wizard, action_clover_import_wizard,
+         action_clms_payment_import_wizard, action_qb_coa_import_wizard,
+         action_qbo_actuals_transform_wizard) still exist and are
+         reachable via QBO's submenu or their own future menus. -->
+    <delete id="menu_elksfrs_import" model="ir.ui.menu"/>
+    <delete id="menu_elksfrs_qbo_actuals_transform" model="ir.ui.menu"/>
 
     <!-- ===== Configuration ===== -->
     <menuitem id="menu_elksfrs_config"

@@ -135,7 +135,7 @@ class QboVendorImportWizard(models.TransientModel):
         if not self.connection_id:
             raise UserError(_(
                 "No QuickBooks connection exists yet. Create one under "
-                "QuickBooks Online → Connections and Mapping first."))
+                "QuickBooks Online → Account & Vendor Mapping first."))
         rows = self._parse_rows()
         Map = self.env['elks.qbo.vendor.map'].sudo()
         existing_by_id = {m.qbo_id: m for m in self.connection_id.vendor_ids}
@@ -191,7 +191,7 @@ class QboVendorImportWizard(models.TransientModel):
             html += (
                 f"<div class='alert alert-warning'>"
                 f"<strong>{unmapped} vendors still need a partner.</strong> "
-                f"Open <em>QuickBooks Online → Connections and Mapping</em>, "
+                f"Open <em>QuickBooks Online → Account &amp; Vendor Mapping</em>, "
                 f"click the connection, go to the Vendors tab, and set the "
                 f"Partner column on any blank rows."
                 f"</div>"
