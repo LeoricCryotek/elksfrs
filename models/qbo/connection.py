@@ -509,6 +509,38 @@ class AccountMap(models.Model):
     source_type = fields.Char(readonly=True)
     account_id = fields.Many2one('elks.account', domain="[('is_header', '=', False)]")
 
+    @api.model
+    def action_auto_map_from_coa(self):
+        """Link every unmapped row to the Elks CoA account whose code
+        matches the code embedded in qbo_id ('EXCEL-10201') or name."""
+        import re
+        Account = self.env['elks.account'].sudo()
+        by_key = {(a.code, (a.subaccount or '').upper()): a
+                  for a in Account.search([])}
+        rows = self.sudo().search([('account_id', '=', False)])
+        linked = 0
+        for m in rows:
+            text = (m.qbo_id or '').replace('EXCEL-', '') + ' ' + (m.name or '')
+            hit = re.search(r'(?<!\d)(\d{5})([A-Za-z0-9]{0,2})(?!\d)', text)
+            if not hit:
+                continue
+            base, sub = hit.group(1), hit.group(2).upper()
+            acct = by_key.get((base, sub)) or by_key.get((base, ''))
+            if acct:
+                m.write({'account_id': acct.id, 'name': acct.display_name})
+                linked += 1
+        return {
+            'type': 'ir.actions.client', 'tag': 'display_notification',
+            'params': {
+                'title': _('Auto-map complete'),
+                'message': _('%(n)s account(s) linked to the Elks CoA. '
+                             '%(left)s still unmapped.') % {
+                    'n': linked, 'left': len(rows) - linked},
+                'type': 'success', 'sticky': False,
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            },
+        }
+
     # Cached balance last reported by the QBO Balance Sheet API, so the
     # dashboard "Bank Accounts" tile doesn't need to re-hit Intuit on
     # every page load. Refreshed at the end of every connection pull.
@@ -587,6 +619,45 @@ class VendorMap(models.Model):
     qbo_id = fields.Char(required=True, readonly=True)
     partner_id = fields.Many2one('res.partner', check_company=True)
     _unique = models.Constraint('UNIQUE(connection_id, qbo_id)', 'QuickBooks vendor already mapped.')
+
+    def action_create_partners(self):
+        """For the selected vendor rows (or all unmapped if run with no
+        selection), link to an existing partner with the exact same name
+        (case-insensitive), otherwise create a new vendor partner."""
+        rows = self or self.search([('partner_id', '=', False)])
+        rows = rows.filtered(lambda r: not r.partner_id)
+        Partner = self.env['res.partner'].sudo()
+        existing = {}
+        for p in Partner.search([]):
+            existing.setdefault((p.name or '').strip().lower(), p)
+        linked = created = 0
+        for r in rows:
+            key = (r.name or '').strip().lower()
+            if not key:
+                continue
+            p = existing.get(key)
+            if p:
+                linked += 1
+                if not p.supplier_rank:
+                    p.supplier_rank = 1
+            else:
+                p = Partner.create({'name': r.name.strip(),
+                                    'supplier_rank': 1,
+                                    'is_company': True})
+                existing[key] = p
+                created += 1
+            r.sudo().write({'partner_id': p.id})
+        return {
+            'type': 'ir.actions.client', 'tag': 'display_notification',
+            'params': {
+                'title': _('Vendor partners'),
+                'message': _('%(l)s linked to existing contacts, '
+                             '%(c)s new vendor contacts created.') % {
+                    'l': linked, 'c': created},
+                'type': 'success', 'sticky': False,
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            },
+        }
 
     def write(self, vals):
         if 'partner_id' in vals:

@@ -1491,10 +1491,16 @@ class QboActualsTransformWizard(models.TransientModel):
                     'account_id': acct_rec.id if acct_rec else False,
                 })
                 existing_maps[qbo_id] = m
-            m.sudo().write({
+            vals = {
                 'last_known_balance': float(a['amount']),
                 'balance_as_of': now,
-            })
+            }
+            # Backfill the CoA link on rows created before the CoA
+            # import ran (they were left with account_id=False).
+            if acct_rec and not m.account_id:
+                vals['account_id'] = acct_rec.id
+                vals['name'] = acct_rec.display_name
+            m.sudo().write(vals)
             updated += 1
         return {'created': 0, 'posted': 0, 'draft': 0,
                 'skipped': 0, 'balances': updated}
