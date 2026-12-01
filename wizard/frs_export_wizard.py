@@ -293,9 +293,10 @@ class FrsExportWizard(models.TransientModel):
             acct_code = line.account_id.code
             if line.account_id.subaccount:
                 acct_code = f"{acct_code}{line.account_id.subaccount}"
+            # FRS spec: 4-digit zero-padded lodge number, Version "Budget".
             writer.writerow([
-                lodge_num, acct_code, fye_str,
-                budget.version or "1",
+                str(lodge_num).strip().zfill(4), acct_code, fye_str,
+                "Budget",
                 f"{line.amount:.2f}",
             ])
 
