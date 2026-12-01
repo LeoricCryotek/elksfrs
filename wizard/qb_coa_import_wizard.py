@@ -275,45 +275,39 @@ class QbCoaImportWizard(models.TransientModel):
         created = updated = skipped = errors = 0
         report_rows = []
 
-        savepoint = commit and self.env.cr.savepoint(flush=False)
-        try:
-            for i, row in enumerate(reader, start=2):  # header is line 1
-                try:
-                    result = self._process_row(
-                        row, existing, dept_cache, commit,
-                    )
-                except Exception as exc:  # noqa: BLE001
-                    errors += 1
-                    report_rows.append({
-                        'code': (row.get('Account number') or '').strip(),
-                        'name': (row.get('Account name') or '').strip(),
-                        'action': 'ERROR',
-                        'note': str(exc),
-                    })
-                    _logger.warning(
-                        "QB CoA import row %s: %s", i, exc)
-                    continue
+        # No savepoint: on Odoo 19 closing a flush=False savepoint was
+        # discarding the INSERTs for newly created accounts (renames
+        # survived because they sat in the ORM cache), so every Apply
+        # reported "Created N" but nothing new persisted. Preview never
+        # writes (_process_row guards every create/write on `commit`),
+        # and a hard error still rolls back the whole request.
+        for i, row in enumerate(reader, start=2):  # header is line 1
+            try:
+                result = self._process_row(
+                    row, existing, dept_cache, commit,
+                )
+            except Exception as exc:  # noqa: BLE001
+                errors += 1
+                report_rows.append({
+                    'code': (row.get('Account number') or '').strip(),
+                    'name': (row.get('Account name') or '').strip(),
+                    'action': 'ERROR',
+                    'note': str(exc),
+                })
+                _logger.warning(
+                    "QB CoA import row %s: %s", i, exc)
+                continue
 
-                action = result['action']
-                if action == 'created':
-                    created += 1
-                elif action == 'updated':
-                    updated += 1
-                elif action == 'skipped':
-                    skipped += 1
-                report_rows.append(result)
-        except Exception:
-            if savepoint:
-                savepoint.rollback()
-                savepoint.close()
-            raise
-        else:
-            if savepoint:
-                if commit:
-                    savepoint.close()
-                else:
-                    savepoint.rollback()
-                    savepoint.close()
+            action = result['action']
+            if action == 'created':
+                created += 1
+            elif action == 'updated':
+                updated += 1
+            elif action == 'skipped':
+                skipped += 1
+            report_rows.append(result)
+        if commit:
+            self.env.flush_all()
 
         return {
             'created': created,
