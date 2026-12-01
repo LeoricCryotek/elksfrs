@@ -28,7 +28,7 @@ class TestImportBalancesAndDedup(TransactionCase):
         })
 
     def _wizard(self):
-        return self.env['elks.qbo.actuals.transform.wizard'].create({})
+        return self.env['qbo.actuals.transform.wizard'].create({})
 
     def test_import_creates_balanced_posted_entries(self):
         w = self._wizard()
