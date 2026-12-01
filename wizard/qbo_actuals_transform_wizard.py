@@ -690,10 +690,17 @@ def _extract_balance_sheet_rows(rows, name_lookup=None):
 
         first_cell = str((row[0] if row else '') or '').strip()
         first_lower = first_cell.lower()
-        if any(first_lower.startswith(p) for p in _BALANCE_SHEET_SKIP_PREFIXES):
+        # QBO's computed equity lines carry real money (Net Income is the
+        # YTD P&L) but have no GL number. Keep them so the Treasurer's
+        # Report balances and the opening-balance JE can absorb them.
+        special = None
+        if first_lower in ('net income', 'retained earnings'):
+            special = ('NETINCOME' if first_lower == 'net income'
+                       else 'RETAINED')
+        elif any(first_lower.startswith(p) for p in _BALANCE_SHEET_SKIP_PREFIXES):
             continue
 
-        acct = _find_account_in_text(first_cell)
+        acct = special or _find_account_in_text(first_cell)
         if not acct:
             # Maybe the account # is elsewhere in the row
             for cell in row[1:]:
@@ -714,8 +721,12 @@ def _extract_balance_sheet_rows(rows, name_lookup=None):
             # QBO default export: no account numbers at all. Try to
             # match the first-cell text (stripping indent + section
             # marks) against the Elks CoA by name.
+            # Resolved rows keep their own identity (NAMED-<label>) so a
+            # name-only QBO account never overwrites the cached balance
+            # of the numbered account it's mapped to.
             name_key = first_cell.strip(' :').lower()
-            acct = name_lookup.get(name_key)
+            if name_lookup.get(name_key):
+                acct = f"NAMED-{first_cell.strip(' :')}"
         if not acct:
             # Not an account row — section header we didn't match, etc.
             continue
@@ -873,6 +884,15 @@ class QboActualsTransformWizard(models.TransientModel):
              "Leave blank to auto-detect from the report title; falls "
              "back to today if no 'As of ...' header is found.",
     )
+    post_opening_balance = fields.Boolean(
+        'Post as opening balances',
+        help="Instead of refreshing the dashboard cache, post ONE "
+             "journal entry that seeds every balance-sheet account with "
+             "its QBO balance as of this Balance Sheet's date. Use a "
+             "Balance Sheet dated the day before your first Transaction "
+             "Detail date (e.g. 12/31/2025 for a Jan–Nov 2026 export).",
+    )
+    opening_msg = fields.Char(readonly=True)
 
     encoding = fields.Selection([
         ('utf-8-sig', 'UTF-8 (BOM)'),
@@ -1072,6 +1092,7 @@ class QboActualsTransformWizard(models.TransientModel):
             'import_jes_draft': stats['draft'],
             'import_jes_skipped': stats['skipped'],
             'import_balances_updated': stats['balances'],
+            'opening_msg': stats.get('opening_msg') or False,
             'report_html': self._build_report_html(result, import_stats=stats),
         })
         # Reopen the wizard so the form flips from Draft to Done and the
@@ -1481,11 +1502,32 @@ class QboActualsTransformWizard(models.TransientModel):
             for a in Account.sudo().search([])
         }
         existing_maps = {m.qbo_id: m for m in conn.mapping_ids}
+        maps_by_name = {(m.name or '').strip().lower(): m
+                        for m in conn.mapping_ids}
         updated = 0
         now = fields.Datetime.now()
+        # (elks.account record or False, signed amount, label) for the
+        # optional opening-balance journal entry.
+        resolved = []
         for a in accounts:
             acct_raw = a['account']
-            if acct_raw.startswith('FEED-'):
+            if acct_raw.startswith('NAMED-'):
+                # Name-only QBO account the treasurer mapped by hand.
+                # Update that mapping row's balance; never touch the
+                # numbered account's own row.
+                m = maps_by_name.get(acct_raw[6:].strip().lower())
+                if m:
+                    m.sudo().write({
+                        'last_known_balance': float(a['amount']),
+                        'balance_as_of': now,
+                    })
+                    updated += 1
+                    resolved.append((m.account_id, a['amount'], a['label']))
+                continue
+            if acct_raw in ('NETINCOME', 'RETAINED'):
+                acct_rec = False
+                base = ''
+            elif acct_raw.startswith('FEED-'):
                 # Unnumbered bank-feed account: reuse the legacy
                 # EXCEL-<last4> row if present so prior mapping sticks.
                 acct_raw = acct_raw[5:]
@@ -1525,14 +1567,109 @@ class QboActualsTransformWizard(models.TransientModel):
                 # header by name once the row is mapped.
                 vals['name'] = a['label']
                 vals['source_type'] = 'Bank'
+            elif acct_raw in ('NETINCOME', 'RETAINED'):
+                vals['name'] = a['label']
+                vals['source_type'] = 'Equity'
             elif not m.account_id and a.get('label') and m.name == acct_raw:
                 # Upgrade bare-code names ("10201") to the full QBO label
                 # so auto-map can create a properly named CoA account.
                 vals['name'] = a['label']
-            m.sudo().write(vals)
-            updated += 1
-        return {'created': 0, 'posted': 0, 'draft': 0,
-                'skipped': 0, 'balances': updated}
+            if not self.post_opening_balance:
+                m.sudo().write(vals)
+                updated += 1
+            resolved.append((acct_rec or m.account_id, a['amount'],
+                             a.get('label') or acct_raw))
+        stats = {'created': 0, 'posted': 0, 'draft': 0,
+                 'skipped': 0, 'balances': updated}
+        if self.post_opening_balance:
+            stats.update(self._post_opening_balance_je(resolved, as_of))
+        return stats
+
+    def _post_opening_balance_je(self, resolved, as_of):
+        """Post one journal entry that seeds every balance-sheet account
+        with its QBO balance as of `as_of`.
+
+        Upload a Balance Sheet dated the day BEFORE the first
+        Transaction Detail date (e.g. 12/31/2025 for a Jan–Nov 2026
+        export). Imported transactions then roll forward from these
+        opening balances, so Odoo balances match QBO.
+
+        Sign convention: QBO shows every section as a positive normal
+        balance — assets (10/11/15xxx) are debits, liabilities and
+        equity (2xxxx) are credits. Net Income / Retained Earnings roll
+        into 29900 Equity - Unrestricted Funds. Anything unmapped, plus
+        any rounding, lands on the 29999 clearing account so the entry
+        always balances.
+        """
+        from decimal import Decimal
+        Entry = self.env['elks.journal.entry'].sudo()
+        Account = self.env['elks.account'].sudo()
+        entry_number = f"OPENING-{as_of.isoformat()}"
+        if Entry.search_count([('entry_number', '=', entry_number)]):
+            return {'opening_msg': _(
+                "Opening entry %s already exists — nothing posted. "
+                "Cancel and delete it first to re-post.") % entry_number}
+        equity = Account.search([('code', '=', '29900'),
+                                 ('subaccount', 'in', (False, ''))], limit=1)
+        settings = self.env['elks.lodge.settings'].sudo().search(
+            [], limit=1, order='id desc')
+        clearing = Account.search([
+            ('code', '=', settings.qbo_import_clearing_gl_code
+             if settings else '29999'),
+            ('subaccount', 'in', (False, ''))], limit=1)
+        if not clearing:
+            raise UserError(_("Clearing account 29999 is missing from the "
+                              "Chart of Accounts."))
+        totals = {}
+        unmapped = []
+        for acct, amount, label in resolved:
+            amt = Decimal(str(amount))
+            if not amt:
+                continue
+            if not acct and label.strip().lower() in ('net income',
+                                                      'retained earnings'):
+                acct = equity
+            if not acct:
+                unmapped.append(f"{label} ({amt:,.2f})")
+                continue
+            code = acct.code or ''
+            debit_normal = code.startswith(('10', '11', '15'))
+            signed = amt if debit_normal else -amt   # + = debit
+            totals[acct.id] = totals.get(acct.id, Decimal('0')) + signed
+        lines = []
+        net = Decimal('0')
+        for acct_id, signed in totals.items():
+            if not signed:
+                continue
+            net += signed
+            lines.append((0, 0, {
+                'account_id': acct_id,
+                'debit': float(signed) if signed > 0 else 0.0,
+                'credit': float(-signed) if signed < 0 else 0.0,
+                'memo': 'Opening balance from QBO Balance Sheet',
+            }))
+        if net:
+            lines.append((0, 0, {
+                'account_id': clearing.id,
+                'debit': float(-net) if net < 0 else 0.0,
+                'credit': float(net) if net > 0 else 0.0,
+                'memo': 'Opening balance difference / unmapped rows',
+            }))
+        entry = Entry.create({
+            'entry_number': entry_number,
+            'date': as_of,
+            'memo': _("Opening balances from QBO Balance Sheet as of %s") % as_of,
+            'line_ids': lines,
+        })
+        entry.action_post()
+        msg = _("Opening entry %(n)s posted with %(l)s lines.") % {
+            'n': entry_number, 'l': len(lines)}
+        if net:
+            msg += _(" %(amt)s went to the clearing account "
+                     "(unmapped: %(u)s).") % {
+                'amt': f"{abs(net):,.2f}",
+                'u': ', '.join(unmapped) or 'rounding only'}
+        return {'opening_msg': msg}
 
     # ------------------------------------------------------------------
     # Source branch: Upload (preserves original behavior)
@@ -1634,6 +1771,12 @@ class QboActualsTransformWizard(models.TransientModel):
     def _build_report_html(self, result, import_stats=None):
         skipped = result.get('skipped') or []
         html = []
+        if import_stats and import_stats.get('opening_msg'):
+            html.append(
+                "<div class='alert alert-info' role='status' "
+                "style='padding:.6em 1em;'><strong>Opening balances:</strong> "
+                + import_stats['opening_msg'].replace('<', '&lt;')
+                + "</div>")
         if import_stats and (import_stats.get('created') or
                              import_stats.get('balances')):
             created = import_stats.get('created', 0)

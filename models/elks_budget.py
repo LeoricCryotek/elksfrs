@@ -12,6 +12,7 @@ import csv
 import datetime
 import io
 import logging
+import re
 from markupsafe import escape
 
 from odoo import api, fields, models, _
@@ -671,7 +672,8 @@ class ElksBudget(models.Model):
             ))
 
         lodge_num = settings.lodge_number
-        fye = self.fiscal_year_end.strftime("%m/%d/%Y") if self.fiscal_year_end else ""
+        # FRS spec: FYE is the fiscal-year-end YEAR only ("2027").
+        fye = str(self.fiscal_year_end.year) if self.fiscal_year_end else ""
 
         output = io.StringIO()
         writer = csv.writer(output)
@@ -1124,21 +1126,36 @@ class ElksBudget(models.Model):
                     "4. Balance Sheet</em> to populate this tile."
                     "</div>")
                 continue
-            maps = self.env['elks.qbo.account.map'].search([
+            all_maps = self.env['elks.qbo.account.map'].sudo().search([
                 ('connection_id', '=', conn.id),
-                ('is_bank_or_cc', '=', True),
-            ], order='source_type, last_known_balance desc, name')
+            ])
+            latest_maps = rec._latest_bs_maps(all_maps)
+
+            def _is_cash(m):
+                # Real bank / cash / card accounts only: 101xx–103xx, or
+                # the unnumbered bank-feed rows (EXCEL-<last4>).
+                code = m.account_id.code or ''
+                feed = re.fullmatch(r'EXCEL-\d{4}', m.qbo_id or '')
+                return bool(feed) or code.startswith(('101', '102', '103'))
+            maps = latest_maps.filtered(_is_cash)
             if not maps:
                 rec.qbo_bank_accounts_html = (
                     "<div class='text-muted text-center p-3'>"
-                    "No bank or credit-card accounts synced yet. "
-                    "Click <em>Pull Expenses</em> on the connection to "
-                    "populate.</div>")
+                    "No bank accounts mapped yet. Map them under "
+                    "<em>QuickBooks Online → Account Mapping</em>.</div>")
                 continue
             total = sum(maps.mapped('last_known_balance'))
             currency = conn.company_id.currency_id.symbol or '$'
-            # Precompute Odoo-derived balance per mapped elks.account:
-            # sum(debit - credit) across all posted journal lines.
+            # One row per Elks account: QBO can split one GL account
+            # across a numbered row and a bank-feed row, so sum those.
+            groups = {}
+            for m in maps:
+                key = m.account_id.id or f"map-{m.id}"
+                g = groups.setdefault(key, {'map': m, 'qbo': 0.0})
+                g['qbo'] += m.last_known_balance or 0.0
+            # Odoo balance per account in its normal-balance direction
+            # (assets debit − credit; liabilities credit − debit) so it
+            # compares like-for-like with QBO's Balance Sheet figures.
             Line = self.env['elks.journal.entry.line']
             odoo_balance_by_account_id = {}
             mapped_account_ids = [m.account_id.id for m in maps if m.account_id]
@@ -1148,17 +1165,20 @@ class ElksBudget(models.Model):
                      ('entry_state', '=', 'posted')],
                     ['account_id', 'debit:sum', 'credit:sum'],
                     ['account_id'])
+                acct_codes = {a.id: a.code or '' for a in maps.mapped('account_id')}
                 for row in grouped:
                     aid = row['account_id'][0]
+                    dr = (row.get('debit') or 0.0) - (row.get('credit') or 0.0)
                     odoo_balance_by_account_id[aid] = (
-                        (row.get('debit') or 0.0) - (row.get('credit') or 0.0))
+                        -dr if acct_codes.get(aid, '').startswith('2') else dr)
             rows = []
-            for m in maps:
+            for g in sorted(groups.values(), key=lambda g: -abs(g['qbo'])):
+                m = g['map']
                 # Prefer the live CoA name so renames show up immediately.
                 name = _h.escape(
                     (m.account_id.display_name if m.account_id else m.name)
                     or '')
-                qbo_bal = m.last_known_balance or 0.0
+                qbo_bal = g['qbo']
                 qbo_color = '#060' if qbo_bal >= 0 else '#c00'
                 odoo_bal = (odoo_balance_by_account_id.get(m.account_id.id, 0.0)
                             if m.account_id else 0.0)
@@ -1225,6 +1245,22 @@ class ElksBudget(models.Model):
                 f"</div>"
             )
 
+    def _latest_bs_maps(self, maps):
+        """Only rows refreshed by the most recent Balance Sheet import.
+
+        Older rows (e.g. a leftover map for an account QBO no longer
+        reports) keep a stale cached balance; including them would skew
+        the tiles. One import writes every row within seconds, so a
+        10-minute window around the newest timestamp is safe.
+        """
+        from datetime import timedelta
+        stamps = [m.balance_as_of for m in maps if m.balance_as_of]
+        if not stamps:
+            return maps.browse()
+        cutoff = max(stamps) - timedelta(minutes=10)
+        return maps.filtered(
+            lambda m: m.balance_as_of and m.balance_as_of >= cutoff)
+
     @api.depends('qbo_connection_id')
     def _compute_treasurer_report_html(self):
         """Live Treasurer's Report — compact BS summary from cached QBO
@@ -1246,20 +1282,22 @@ class ElksBudget(models.Model):
                     "<em>QuickBooks Online → Import from QBO → "
                     "4. Balance Sheet</em>.</div>")
                 continue
-            maps = Map.search([
+            maps = rec._latest_bs_maps(Map.search([
                 ('connection_id', '=', conn.id),
-                ('account_id', '!=', False),
-            ])
+            ]))
             as_of = max((m.balance_as_of for m in maps
                          if m.balance_as_of), default=False)
             current_assets = fixed_assets = 0.0
             liabilities = equity = 0.0
             for m in maps:
-                code = (m.account_id.code or '').strip()
                 bal = m.last_known_balance or 0.0
+                if m.qbo_id in ('EXCEL-NETINCOME', 'EXCEL-RETAINED'):
+                    equity += bal   # QBO's computed equity lines
+                    continue
+                code = (m.account_id.code or '').strip()
                 if not code:
                     continue
-                if code.startswith('10'):
+                if code.startswith(('10', '11')):
                     current_assets += bal
                 elif code.startswith('15'):
                     fixed_assets += bal

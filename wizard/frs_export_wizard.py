@@ -280,7 +280,9 @@ class FrsExportWizard(models.TransientModel):
                 "%(n)d budget line(s) have no GL account or no account code."
             ) % {'n': len(bad_lines)})
 
-        fye_str = fye.strftime("%m/%d/%Y")
+        # FRS spec: FYE is the fiscal-year-END YEAR only ("2027"), not a
+        # date — a full date also gets auto-reformatted by Excel.
+        fye_str = str(fye.year)
 
         output = io.StringIO()
         writer = csv.writer(output)

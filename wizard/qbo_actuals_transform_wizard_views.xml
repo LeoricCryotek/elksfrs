@@ -116,6 +116,7 @@
                                 <group string="Balance Sheet Options"
                                        invisible="report_type != 'balance_sheet'">
                                     <field name="balance_sheet_as_of"/>
+                                    <field name="post_opening_balance"/>
                                 </group>
                             </group>
 
