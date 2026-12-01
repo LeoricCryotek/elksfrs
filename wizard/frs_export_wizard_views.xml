@@ -25,8 +25,7 @@
                         <field name="period_start"
                                readonly="period_preset != 'custom'"/>
                         <field name="period_end"
-                               readonly="period_preset != 'custom'"/>
-                    </group>
+                               readonly="period_preset != 'custom'"/>                    </group>
                 </div>
 
                 <!-- Budget -->

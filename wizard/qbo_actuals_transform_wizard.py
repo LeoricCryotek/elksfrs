@@ -1226,6 +1226,16 @@ class QboActualsTransformWizard(models.TransientModel):
                     else _read_csv(raw, self.encoding))
             txns, skipped = _extract_transactions(
                 rows, name_lookup=self._build_account_name_lookup())
+            # QBO's Transaction Detail "Amount" is in each account's
+            # NATURAL sign (income, liabilities, equity show increases as
+            # positive). FRS and the Odoo ledger need debit − credit, so
+            # flip credit-normal accounts. Keep the raw figure for the
+            # dedupe hash so re-imports still match earlier entries.
+            credit_codes = self._credit_normal_codes()
+            for t in txns:
+                t['qbo_amount'] = t['amount']
+                if t['account'] in credit_codes:
+                    t['amount'] = -t['amount']
             if not txns:
                 raise UserError(_(
                     "No transactions found. If your export shows account "
@@ -1236,6 +1246,16 @@ class QboActualsTransformWizard(models.TransientModel):
                     'accounts': [], 'as_of': None}
         except ValueError as exc:
             raise UserError(str(exc))
+
+    _CREDIT_NORMAL_TYPES = ('payable', 'liability', 'long_term_liability',
+                            'equity', 'income')
+
+    def _credit_normal_codes(self):
+        """Full codes ('21200C', '30010') of credit-normal Elks accounts."""
+        accts = self.env['elks.account'].sudo().with_context(
+            active_test=False).search(
+            [('account_type', 'in', self._CREDIT_NORMAL_TYPES)])
+        return {f"{a.code}{(a.subaccount or '').upper()}" for a in accts}
 
     def _build_account_name_lookup(self):
         """Return {lowercased_name: elks_account_code} so the parser
@@ -1280,7 +1300,7 @@ class QboActualsTransformWizard(models.TransientModel):
             amt = t['amount'].quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
             if amt == 0:
                 continue
-            writer.writerow([self.lodge_number, t['account'],
+            writer.writerow([self.lodge_number.strip().zfill(4), t['account'],
                              t['date'].strftime('%m/%d/%Y'), f"{amt:.2f}"])
         csv_bytes = output.getvalue().encode('utf-8')
         return {
@@ -1293,15 +1313,45 @@ class QboActualsTransformWizard(models.TransientModel):
 
     def _build_balance_sheet_csv(self, accounts, skipped, as_of):
         from decimal import Decimal, ROUND_HALF_UP
-        accounts.sort(key=lambda a: a['account'])
+        # Resolve the parser's pseudo-accounts to real GL codes, then
+        # convert QBO's natural-sign balances to debit − credit.
+        Map = self.env['elks.qbo.account.map'].sudo()
+        maps = Map.search([])
+        by_qbo = {m.qbo_id: m for m in maps}
+        by_name = {(m.name or '').strip().lower(): m for m in maps}
+        credit_codes = self._credit_normal_codes()
+
+        def _code(m):
+            a = m.account_id if m else False
+            return f"{a.code}{(a.subaccount or '').upper()}" if a else None
+
+        totals = {}
+        for a in accounts:
+            key = a['account']
+            if key in ('NETINCOME', 'RETAINED'):
+                code = '29900'
+            elif key.startswith('FEED-'):
+                code = _code(by_qbo.get(f"EXCEL-{key[5:]}"))
+            elif key.startswith('NAMED-'):
+                code = _code(by_name.get(key[6:].strip().lower()))
+            else:
+                code = key
+            if not code:
+                skipped.append({'row': '-', 'reason':
+                                f"{a.get('label') or key}: not mapped to a GL "
+                                f"account — left out of the CSV"})
+                continue
+            amt = a['amount'] if code not in credit_codes and code != '29900' \
+                else -a['amount']
+            totals[code] = totals.get(code, Decimal('0')) + amt
         output = io.StringIO()
         writer = csv.writer(output, lineterminator='\n')
         writer.writerow(['LodgeNumber', 'LodgeGLAccount', 'Date', 'Amount'])
-        for a in accounts:
-            amt = a['amount'].quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        for code in sorted(totals):
+            amt = totals[code].quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
             if amt == 0:
                 continue
-            writer.writerow([self.lodge_number, a['account'],
+            writer.writerow([self.lodge_number.strip().zfill(4), code,
                              as_of.strftime('%m/%d/%Y'), f"{amt:.2f}"])
         csv_bytes = output.getvalue().encode('utf-8')
         return {
@@ -1380,7 +1430,11 @@ class QboActualsTransformWizard(models.TransientModel):
             num = (t.get('num') or '').strip()
             desc = (t.get('description') or '').strip()
             name = (t.get('name') or '').strip()
-            key = (f"{t['date'].isoformat()}|{acct_raw}|{amt}|"
+            # Hash on the RAW QBO amount (pre sign-flip) so entries
+            # imported before the credit-normal fix still dedupe.
+            raw_amt = Decimal(str(t.get('qbo_amount', t['amount']))).quantize(
+                Decimal('0.01'), rounding=ROUND_HALF_UP)
+            key = (f"{t['date'].isoformat()}|{acct_raw}|{raw_amt}|"
                    f"{num}|{desc[:80]}|{name[:60]}")
             h = hashlib.sha256(key.encode()).hexdigest()[:12]
             entry_number = f"QBO-EXCEL-{h}"

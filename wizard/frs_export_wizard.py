@@ -43,6 +43,11 @@ class FrsExportWizard(models.TransientModel):
             "Month only when you're explicitly submitting a single month.")
     period_start = fields.Date("Period Start")
     period_end = fields.Date("Period End")
+    qbo_entries_only = fields.Boolean(
+        "QuickBooks entries only", default=True,
+        help="Send only journal entries imported from QuickBooks. QBO is "
+             "the book of record; dues and cash entries made in Odoo are "
+             "already in QBO, so including them would double-count.")
 
     # Budget options
     budget_id = fields.Many2one("elks.budget", string="Budget")
@@ -180,17 +185,30 @@ class FrsExportWizard(models.TransientModel):
 
         lodge_num = settings.lodge_number
 
-        lines = self.env["elks.journal.entry.line"].search([
+        domain = [
             ("date", ">=", self.period_start),
             ("date", "<=", self.period_end),
             ("entry_state", "=", "posted"),
-        ])
+        ]
+        # QBO is the book of record: Actuals are built ONLY from entries
+        # imported from QuickBooks. Odoo-native dues / cash postings
+        # (already in QBO) and the OPENING-* balance entry (not monthly
+        # activity) are always left out.
+        domain.append(("entry_id.entry_number", "=like", "QBO-EXCEL-%"))
+        lines = self.env["elks.journal.entry.line"].search(domain)
+        # The import clearing account is internal to Odoo — Adaptive
+        # doesn't know it, and it nets to zero each month anyway.
+        settings_rec = self.env["elks.lodge.settings"].sudo().search(
+            [], limit=1, order="id desc")
+        clearing_code = (settings_rec.qbo_import_clearing_gl_code
+                         if settings_rec else "29999") or "29999"
+        lines = lines.filtered(lambda l: l.account_id.code != clearing_code)
 
         if not lines:
             raise UserError(_(
-                "No posted journal entries found between %(s)s and %(e)s. "
-                "Verify the period and that journal entries have been posted "
-                "(not just saved as draft)."
+                "No QuickBooks-imported entries found between %(s)s and "
+                "%(e)s. Run QuickBooks Online → Import from QBO → 3. "
+                "Transaction Detail for this period first."
             ) % {'s': self.period_start, 'e': self.period_end})
 
         # Validate accounts: every line must have an account with a code.

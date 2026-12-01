@@ -83,6 +83,8 @@ _QB_TYPE_MAP = {
     'income':                      'income',
     'cost of goods sold':          'cogs',
     'expenses':                    'expense',
+    'other income':                'income',
+    'other expense':               'expense',
 }
 
 # Code prefix → department xml_id (elksfrs.dept_*)
@@ -350,9 +352,10 @@ class QbCoaImportWizard(models.TransientModel):
             note = ''
 
         # Resolve account_type: detail → type → prefix fallback.
+        qb_account_type = (_QB_DETAIL_MAP.get(qb_detail)
+                           or _QB_TYPE_MAP.get(qb_type))
         account_type = (
-            _QB_DETAIL_MAP.get(qb_detail)
-            or _QB_TYPE_MAP.get(qb_type)
+            qb_account_type
             or self._prefix_type_fallback(base_code)
         )
         if not account_type:
@@ -390,7 +393,11 @@ class QbCoaImportWizard(models.TransientModel):
             change_vals = {}
             if self.update_existing_names and existing_rec.name != vals['name']:
                 change_vals['name'] = vals['name']
-            if not existing_rec.account_type:
+            # QBO is the book of record: its account type wins over the
+            # seed CoA. The type decides debit/credit sign on import.
+            if (not existing_rec.account_type
+                    or (qb_account_type
+                        and existing_rec.account_type != qb_account_type)):
                 change_vals['account_type'] = vals['account_type']
             if not existing_rec.department_id and vals.get('department_id'):
                 change_vals['department_id'] = vals['department_id']
