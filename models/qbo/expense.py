@@ -647,6 +647,42 @@ class Expense(models.Model):
                 raise UserError(_('Each FRS account needs a five-digit code, at most a two-character suffix, and an authorized Uniform COA mapping.'))
         return result, payment
 
+    @api.model
+    def action_purge_sandbox_leftovers(self):
+        """Admin-only cleanup for orphaned sandbox expenses.
+
+        Wipes every QBO expense that has NOT been recorded to the FRS
+        ledger (journal_id is False). Safe even when the parent
+        connection record has been deleted — targets the expense rows
+        directly. Used when switching from sandbox → production and
+        leftover demo data needs to go.
+        """
+        if not self.env.user.has_group('base.group_system'):
+            raise AccessError(_(
+                'Only administrators can purge QuickBooks expenses.'))
+        to_wipe = self.sudo().with_context(active_test=False).search([
+            ('journal_id', '=', False),
+        ])
+        recorded = self.sudo().with_context(active_test=False).search_count([
+            ('journal_id', '!=', False),
+        ])
+        count = len(to_wipe)
+        to_wipe.unlink()
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('QuickBooks expenses purged'),
+                'message': _(
+                    '%(wiped)s unrecorded expense(s) deleted. '
+                    '%(kept)s recorded expense(s) kept (they have FRS '
+                    'journal entries).'
+                ) % {'wiped': count, 'kept': recorded},
+                'type': 'success',
+                'sticky': False,
+            },
+        }
+
     def action_recheck(self):
         self._manager()
         self._lock()

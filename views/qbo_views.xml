@@ -113,7 +113,7 @@
     </record>
     <record id="qbo_expense_list" model="ir.ui.view">
         <field name="name">elks.qbo.expense.list</field><field name="model">elks.qbo.expense</field>
-        <field name="arch" type="xml"><list create="0" delete="0"
+        <field name="arch" type="xml"><list create="0"
                 decoration-warning="state == 'review'"
                 decoration-success="pipeline_stage == 'frs_recorded'"
                 decoration-muted="po_state == 'cancel'">
@@ -437,4 +437,28 @@
               parent="qbo_menu_qbo" action="qbo_action_po_pipeline"
               sequence="60"/>
     <menuitem id="qbo_menu_connections" name="Connections and Mapping" parent="qbo_menu_qbo" action="qbo_action_connections" sequence="80" groups="elksfrs.group_elksfrs_manager"/>
+
+    <!-- Admin: one-click purge of orphaned sandbox expenses -->
+    <record id="qbo_server_action_purge_orphans" model="ir.actions.server">
+        <field name="name">Purge Sandbox Leftovers</field>
+        <field name="model_id" ref="model_elks_qbo_expense"/>
+        <field name="binding_model_id" ref="model_elks_qbo_expense"/>
+        <field name="binding_view_types">list,form</field>
+        <field name="state">code</field>
+        <field name="code">action = model.action_purge_sandbox_leftovers()</field>
+        <field name="groups_id" eval="[(4, ref('base.group_system'))]"/>
+    </record>
+    <record id="qbo_action_purge_orphans_window" model="ir.actions.server">
+        <field name="name">Purge Sandbox QBO Expenses</field>
+        <field name="model_id" ref="model_elks_qbo_expense"/>
+        <field name="state">code</field>
+        <field name="code">action = model.action_purge_sandbox_leftovers()</field>
+        <field name="groups_id" eval="[(4, ref('base.group_system'))]"/>
+    </record>
+    <menuitem id="qbo_menu_purge_orphans"
+              name="Purge Sandbox Expenses"
+              parent="qbo_menu_qbo"
+              action="qbo_action_purge_orphans_window"
+              sequence="90"
+              groups="base.group_system"/>
 </odoo>

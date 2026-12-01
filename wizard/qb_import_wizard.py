@@ -69,11 +69,31 @@ class QbImportWizard(models.TransientModel):
             raise UserError(_("Please upload a file."))
 
         raw = base64.b64decode(self.file_data)
+        fn = (self.file_name or '').lower()
+
+        # XLSX detection — this wizard only reads CSV. Point the user
+        # at the Excel-aware flow instead of crashing deep inside csv.
+        looks_xlsx = (fn.endswith(('.xlsx', '.xlsm', '.xls'))
+                      or raw[:4] == b'PK\x03\x04'   # xlsx zip magic
+                      or raw[:4] == b'\xd0\xcf\x11\xe0')  # legacy xls
+        if looks_xlsx:
+            raise UserError(_(
+                "This wizard only reads CSV files. Your upload looks like "
+                "an Excel file.\n\n"
+                "Use the Excel-aware importer instead:\n"
+                "  QuickBooks Online → Import from QBO → "
+                "3. Transaction Detail by Account\n\n"
+                "That wizard accepts the raw QBO .xlsx export, auto-detects "
+                "the columns, and dedupes on re-run."))
+
         # Try UTF-8, then latin-1
         try:
             content = raw.decode('utf-8-sig')
         except UnicodeDecodeError:
             content = raw.decode('latin-1')
+        # Normalize line endings so csv.DictReader doesn't choke on
+        # \r embedded inside quoted QBO memo fields.
+        content = content.replace('\r\n', '\n').replace('\r', '\n')
 
         if self.import_type == 'journal':
             result = self._import_journal_csv(content)

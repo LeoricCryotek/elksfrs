@@ -735,6 +735,13 @@ def _extract_balance_sheet_rows(rows, name_lookup=None):
             except Exception:  # noqa: BLE001
                 continue
         if balance is None:
+            # Parent account rows with no own balance (QBO rolls them
+            # up from sub-accounts) legitimately have a blank cell.
+            # Skip silently when every non-first cell in the row is
+            # truly empty — not an error worth surfacing.
+            tail = [c for c in row[1:] if c not in (None, '')]
+            if not tail:
+                continue
             skipped.append({
                 'row': i + 1,
                 'reason': f"found account {acct} but no numeric balance",
@@ -745,8 +752,21 @@ def _extract_balance_sheet_rows(rows, name_lookup=None):
 
 
 def _find_account_in_text(s):
-    """Search a string for a 5-digit account code + optional 1-2 char sub."""
-    m = re.search(r'\b(\d{4,5})([A-Za-z0-9]{0,2})\b', s or '')
+    """Search a string for a 5-digit account code + optional 1-2 char sub.
+
+    Elks Uniform CoA is strictly 5 digits, so we require 5 — a 4-digit
+    match would collide with the report-header year (e.g. the "As of
+    Nov 30, 2026" title) and other stray numerics. Codes starting with
+    the digit 1-9 only (no leading 0 outside specific CoA sections) —
+    kept permissive here, filtered by the acct dictionary downstream.
+    """
+    if not s:
+        return None
+    s = str(s)
+    # Skip strings that are OBVIOUSLY a report date like "As of Nov 30, 2026"
+    if re.search(r'as\s+of\b', s, re.I):
+        return None
+    m = re.search(r'(?<!\d)(\d{5})([A-Za-z0-9]{0,2})(?!\d)', s)
     if m:
         return f"{m.group(1)}{m.group(2).upper()}"
     return None
