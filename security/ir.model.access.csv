@@ -63,3 +63,4 @@ qbo_match_manager,QBO match wizard,model_elks_qbo_match,elksfrs.group_elksfrs_ma
 journal_po_match_wizard_manager,Journal PO match wizard,model_elks_journal_po_match_wizard,elksfrs.group_elksfrs_manager,1,1,1,1
 qbo_vendor_import_wizard_manager,QBO vendor import wizard,model_elks_qbo_vendor_import_wizard,elksfrs.group_elksfrs_manager,1,1,1,1
 qbo_purge_confirm_wizard_admin,QBO purge confirm wizard,model_elks_qbo_purge_confirm_wizard,base.group_system,1,1,1,1
+frs_from_qbo_wizard_user,FRS from QBO wizard,model_elks_frs_from_qbo_wizard,elksfrs.group_elksfrs_user,1,1,1,1

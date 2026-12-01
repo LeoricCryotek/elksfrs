@@ -103,6 +103,29 @@ class ElksAccount(models.Model):
         compute="_compute_display_name", store=True,
     )
 
+    frs_exclude = fields.Boolean(
+        "Leave out of FRS",
+        help="Don't send this account's activity to Adaptive. Use for "
+             "QuickBooks housekeeping accounts (clearing, opening balance, "
+             "uncategorized) until their transactions are moved to proper "
+             "Grand Lodge accounts — then untick it.",
+    )
+
+    def _frs_code(self):
+        """Account number as Adaptive must receive it.
+
+        Adaptive only accepts Grand Lodge standard 5-digit roots (plus an
+        optional 2-char subaccount suffix). When the lodge's local code
+        isn't a standard one, `elks_standard_code` holds the standard
+        root to report under; the local subaccount suffix is kept.
+        """
+        self.ensure_one()
+        sub = (self.subaccount or '').upper()
+        std = (self.elks_standard_code or '').strip()
+        if std:
+            return std if len(std) > 5 else f"{std}{sub}"
+        return f"{self.code or ''}{sub}"
+
     @api.depends("code", "subaccount", "name")
     def _compute_display_name(self):
         for rec in self:

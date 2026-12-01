@@ -119,6 +119,12 @@
               parent="menu_elksfrs_root"
               sequence="20"/>
 
+    <menuitem id="menu_frs_from_qbo"
+              name="FRS Actuals from QuickBooks"
+              parent="menu_elksfrs_reporting"
+              action="action_frs_from_qbo_wizard"
+              sequence="5"/>
+
     <menuitem id="menu_elksfrs_submissions"
               name="Monthly Submissions"
               parent="menu_elksfrs_reporting"

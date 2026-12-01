@@ -10,6 +10,9 @@
                 <field name="subaccount" optional="show"/>
                 <field name="name"/>
                 <field name="account_type"/>
+                <field name="elks_standard_code" optional="show"
+                       string="Report to FRS as"/>
+                <field name="frs_exclude" optional="show"/>
                 <field name="department_id"/>
                 <field name="is_restricted" optional="show"/>
                 <field name="is_header" optional="show"/>

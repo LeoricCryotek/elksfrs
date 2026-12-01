@@ -202,7 +202,8 @@ class FrsExportWizard(models.TransientModel):
             [], limit=1, order="id desc")
         clearing_code = (settings_rec.qbo_import_clearing_gl_code
                          if settings_rec else "29999") or "29999"
-        lines = lines.filtered(lambda l: l.account_id.code != clearing_code)
+        lines = lines.filtered(lambda l: l.account_id.code != clearing_code
+                               and not l.account_id.frs_exclude)
 
         if not lines:
             raise UserError(_(
@@ -224,9 +225,10 @@ class FrsExportWizard(models.TransientModel):
         rows = {}
         skipped_zero = 0
         for line in lines:
-            acct_code = line.account_id.code
-            if line.account_id.subaccount:
-                acct_code = f"{acct_code}{line.account_id.subaccount}"
+            # Report under the Grand Lodge standard number when the local
+            # account has one set (Configuration → Chart of Accounts →
+            # Elks Standard GL Code).
+            acct_code = line.account_id._frs_code()
             date_str = line.date.strftime("%m/%d/%Y")
             key = (acct_code, date_str)
             amount = line.debit - line.credit

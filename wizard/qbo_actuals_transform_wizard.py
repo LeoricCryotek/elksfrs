@@ -1286,6 +1286,20 @@ class QboActualsTransformWizard(models.TransientModel):
 
     def _build_actuals_csv(self, txns, skipped):
         """Serialize already-parsed txn rows via the common path."""
+        # Translate local codes to Grand Lodge standard numbers where the
+        # Chart of Accounts has an Elks Standard GL Code set. Done before
+        # aggregation so remapped accounts roll up together.
+        Acct = self.env['elks.account'].sudo().with_context(active_test=False)
+        std = {}
+        for a in Acct.search([('elks_standard_code', '!=', False)]):
+            std[f"{a.code}{(a.subaccount or '').upper()}"] = a._frs_code()
+        excluded = {f"{a.code}{(a.subaccount or '').upper()}"
+                    for a in Acct.search([('frs_exclude', '=', True)])}
+        txns = [dict(t, account=std.get(t['account'], t['account']))
+                for t in txns if t['account'] not in excluded]
+        if not txns:
+            raise UserError(_("Nothing left to export after excluding "
+                              "'Leave out of FRS' accounts."))
         if self.aggregation == 'monthly':
             txns = _aggregate_monthly(txns)
         elif self.aggregation == 'annual':
