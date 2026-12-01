@@ -42,7 +42,7 @@ class ResPartnerFRS(models.Model):
     )
     x_dues_payment_count = fields.Integer(
         compute='_compute_dues_payment_count',
-        string='Dues Payments',
+        string='Dues Payment Count',
     )
     x_dues_budget_year = fields.Char(
         "Dues Counted for Budget Year",

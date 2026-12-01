@@ -121,6 +121,7 @@
 
                             <!-- Sandbox banner for the live-pull path -->
                             <div class="alert alert-danger"
+                                 role="alert"
                                  invisible="source != 'qbo_live' or connection_environment != 'sandbox'"
                                  style="border-left: 6px solid #a40000;">
                                 <strong>⚠ SANDBOX MODE</strong> — the selected
