@@ -1096,9 +1096,10 @@ class ElksBudget(models.Model):
             if not conn:
                 rec.qbo_bank_accounts_html = (
                     "<div class='text-muted text-center p-3'>"
-                    "No active QuickBooks connection. "
-                    "<a href='#' data-method='_open_qbo_connection'>Connect</a> "
-                    "to see bank balances here.</div>")
+                    "No QBO balance snapshot yet. "
+                    "Run <em>QuickBooks Online → Import from QBO → "
+                    "4. Balance Sheet</em> to populate this tile."
+                    "</div>")
                 continue
             maps = self.env['elks.qbo.account.map'].search([
                 ('connection_id', '=', conn.id),
@@ -1251,7 +1252,10 @@ class ElksBudget(models.Model):
             if not conn:
                 rec.qbo_needs_attention_html = (
                     "<div class='text-muted text-center p-3'>"
-                    "No active QuickBooks connection.</div>")
+                    "Nothing waiting. Import a new Transaction Detail "
+                    "or Balance Sheet from "
+                    "<em>QuickBooks Online → Import from QBO</em> "
+                    "when there's fresh QBO data to pull in.</div>")
                 continue
             Expense = self.env['elks.qbo.expense']
             review_count = Expense.search_count([

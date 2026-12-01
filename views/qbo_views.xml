@@ -2,50 +2,33 @@
 <odoo>
     <record id="qbo_connection_list" model="ir.ui.view">
         <field name="name">elks.qbo.connection.list</field><field name="model">elks.qbo.connection</field>
-        <field name="arch" type="xml"><list><field name="name"/><field name="company_id"/><field name="environment"/><field name="connected"/><field name="last_sync"/></list></field>
+        <field name="arch" type="xml"><list><field name="name"/><field name="company_id"/><field name="active"/></list></field>
     </record>
     <record id="qbo_connection_form" model="ir.ui.view">
         <field name="name">elks.qbo.connection.form</field><field name="model">elks.qbo.connection</field>
         <field name="arch" type="xml"><form>
             <header>
-                <button name="action_connect" type="object" string="Connect to QuickBooks"
-                        groups="base.group_system"/>
-                <button name="action_pull" type="object" string="Pull Expenses"
-                        groups="elksfrs.group_elksfrs_manager" class="oe_highlight"/>
-                <button name="action_auto_post_all" type="object"
-                        string="Auto-Post Mapped Expenses"
-                        groups="elksfrs.group_elksfrs_manager"
-                        invisible="not auto_post_when_mapped or pending_review_count == 0"
-                        confirm="Walk the pending review queue and post every fully-mapped charge directly to FRS. Restricted-fund charges (if any) will stay in review."/>
-                <button name="action_generate_frs_report" type="object"
-                        string="Generate FRS Report"
-                        groups="elksfrs.group_elksfrs_manager"
-                        invisible="environment == 'sandbox' or not connected"
-                        help="Pull live from QBO Reports API and produce the FRS Actuals CSV in one click."/>
-                <button name="action_disconnect" type="object" string="Disconnect"
-                        groups="base.group_system"/>
                 <button name="action_purge_all_data" type="object"
                         string="Purge All QBO Data"
                         groups="base.group_system"
                         class="btn-danger"
-                        confirm="DELETE every pulled QBO expense, every account and vendor mapping, and reset the connection. Only blocks if any expenses are already recorded to the FRS ledger. Cannot be undone — are you sure?"/>
+                        confirm="DELETE every account and vendor mapping on this connection. Cannot be undone — are you sure?"/>
             </header>
             <sheet>
-                <!-- SANDBOX MODE — unmissable banner so nobody confuses
-                     Intuit's fake test data with their real books. -->
-                <div class="alert alert-danger"
-                     invisible="environment != 'sandbox'"
-                     role="alert"
-                     style="border-left: 6px solid #a40000;">
-                    <strong>⚠ SANDBOX MODE — preview only.</strong>
-                    This connection is pointing at Intuit's sandbox test
-                    data, not your real QuickBooks books. Pulls and
-                    mapping work normally so you can preview the
-                    workflow, but
-                    <strong>no FRS journal entries, no POs, and no
-                    requisitions will be created</strong> from
-                    sandbox-sourced charges. Switch <em>Environment</em>
-                    to <em>Production</em> and reconnect to go live.
+                <!-- Upload-only mode: the Intuit OAuth integration has
+                     been archived. This connection record exists to
+                     parent the account + vendor mapping tables used
+                     by the Excel import wizards. -->
+                <div class="alert alert-info" role="alert"
+                     style="border-left: 6px solid #0066aa;">
+                    <strong>Upload-only mode.</strong>
+                    The live Intuit OAuth integration is archived —
+                    maintaining an Intuit developer account for a single
+                    lodge isn't worth the overhead. This record parents
+                    the account and vendor mapping tables used by the
+                    Excel import flow:
+                    <em>QuickBooks Online → Import from QBO</em>.
+                    Connect/Disconnect buttons intentionally hidden.
                 </div>
 
                 <div class="alert alert-info" invisible="purchase_workflow_available">
@@ -75,33 +58,30 @@
                 </div>
 
                 <group>
-                    <group string="Connection">
+                    <group string="Identity">
                         <field name="name"/>
                         <field name="company_id"/>
-                        <field name="environment"/>
-                        <field name="connected"/>
-                        <field name="realm_id"/>
-                        <field name="redirect_uri" widget="url"/>
-                        <field name="client_id" groups="base.group_system"/>
-                        <field name="client_secret" password="True"
-                               groups="base.group_system"/>
-                        <field name="start_date"/>
                         <field name="active"/>
-                    </group>
-                    <group string="Automation">
-                        <field name="auto_post_when_mapped"/>
-                        <field name="enforce_budget_on_auto_post"
-                               invisible="not auto_post_when_mapped"/>
-                        <field name="purchase_workflow_available"/>
-                        <field name="auto_requisition"
-                               invisible="auto_post_when_mapped"/>
-                        <field name="auto_record"
-                               invisible="auto_post_when_mapped"/>
+                        <field name="start_date"/>
+                        <!-- Live-sync fields hidden in upload-only mode
+                             but kept in the record so existing rows and
+                             migrations don't break. -->
+                        <field name="environment" invisible="1"/>
+                        <field name="connected" invisible="1"/>
+                        <field name="realm_id" invisible="1"/>
+                        <field name="redirect_uri" invisible="1"/>
+                        <field name="client_id" invisible="1"/>
+                        <field name="client_secret" invisible="1"/>
                     </group>
                     <group string="Status">
-                        <field name="last_sync"/>
-                        <field name="last_error"/>
                         <field name="pending_review_count" readonly="1"/>
+                        <field name="last_sync" invisible="1"/>
+                        <field name="last_error" invisible="1"/>
+                        <field name="auto_post_when_mapped" invisible="1"/>
+                        <field name="enforce_budget_on_auto_post" invisible="1"/>
+                        <field name="purchase_workflow_available" invisible="1"/>
+                        <field name="auto_requisition" invisible="1"/>
+                        <field name="auto_record" invisible="1"/>
                     </group>
                 </group>
                 <notebook><page string="FRS Account Mapping"><field name="mapping_ids"><list editable="bottom" create="0" delete="0">
@@ -436,7 +416,7 @@
     <menuitem id="qbo_menu_po_pipeline" name="PO &amp; Payment Pipeline"
               parent="qbo_menu_qbo" action="qbo_action_po_pipeline"
               sequence="60"/>
-    <menuitem id="qbo_menu_connections" name="Connections and Mapping" parent="qbo_menu_qbo" action="qbo_action_connections" sequence="80" groups="elksfrs.group_elksfrs_manager"/>
+    <menuitem id="qbo_menu_connections" name="Account &amp; Vendor Mapping" parent="qbo_menu_qbo" action="qbo_action_connections" sequence="80" groups="elksfrs.group_elksfrs_manager"/>
 
     <!-- Admin: one-click purge of orphaned sandbox expenses -->
     <record id="qbo_server_action_purge_orphans" model="ir.actions.server">

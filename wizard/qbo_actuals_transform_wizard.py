@@ -792,13 +792,11 @@ class QboActualsTransformWizard(models.TransientModel):
     )
 
     source = fields.Selection([
-        ('qbo_live', 'Pull live from QuickBooks Online'),
+        # 'qbo_live' option archived — the Intuit OAuth integration is
+        # not used; see views/qbo_views.xml for the full note.
         ('upload',   'Upload Excel / CSV export from QBO'),
-    ], string='Data Source', default='qbo_live', required=True,
-       help="Pull live: Odoo calls QuickBooks' Reports API with your "
-            "OAuth connection, gets the same data the Reports UI would "
-            "show, and skips the Excel-export-and-upload step.\n\n"
-            "Upload file: for when you want to tweak the export in "
+    ], string='Data Source', default='upload', required=True,
+       help="Upload file: for when you want to tweak the export in "
             "Excel first or you're offline / disconnected.")
 
     connection_id = fields.Many2one(

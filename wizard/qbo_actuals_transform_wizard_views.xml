@@ -73,13 +73,9 @@
                                     <field name="lodge_number"/>
                                     <field name="report_type" invisible="1"/>
                                 </group>
-                                <group string="Data Source"
-                                       invisible="context.get('hide_report_type')">
-                                    <field name="source" widget="radio"/>
-                                </group>
-                                <group invisible="not context.get('hide_report_type')">
-                                    <field name="source" invisible="1"/>
-                                </group>
+                                <!-- Data source locked to upload — the
+                                     live QBO OAuth path is archived. -->
+                                <field name="source" invisible="1"/>
 
                                 <!-- QBO-live branch -->
                                 <group string="QuickBooks Connection"
