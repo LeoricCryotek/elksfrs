@@ -501,11 +501,18 @@ class AccountMap(models.Model):
     _name = 'elks.qbo.account.map'
     _description = 'QuickBooks to FRS account mapping'
     _order = 'is_bank_or_cc desc, last_known_balance desc, name'
-    name = fields.Char(required=True)
-    connection_id = fields.Many2one('elks.qbo.connection', required=True, ondelete='cascade')
+    name = fields.Char(required=True,
+                       help="Exact QBO account name as it appears in the "
+                            "Transaction Detail / Balance Sheet export.")
+    connection_id = fields.Many2one(
+        'elks.qbo.connection', required=True, ondelete='cascade',
+        default=lambda self: self.env['elks.qbo.connection'].sudo()
+        .with_context(active_test=False).search([], limit=1))
     company_id = fields.Many2one(related='connection_id.company_id', store=True)
     currency_id = fields.Many2one(related='company_id.currency_id', store=False)
-    qbo_id = fields.Char(required=True, readonly=True)
+    qbo_id = fields.Char(
+        required=True, readonly=True,
+        default=lambda self: 'MANUAL-%s' % __import__('uuid').uuid4().hex[:10])
     source_type = fields.Char(readonly=True)
     account_id = fields.Many2one('elks.account', domain="[('is_header', '=', False)]")
 

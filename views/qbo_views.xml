@@ -427,7 +427,7 @@
         <field name="name">elks.qbo.account.map.list</field>
         <field name="model">elks.qbo.account.map</field>
         <field name="arch" type="xml">
-            <list editable="bottom" create="0" delete="0"
+            <list editable="bottom" create="1" delete="0"
                   decoration-warning="not account_id">
                 <header>
                     <button name="action_auto_map_from_coa" type="object"
@@ -435,7 +435,7 @@
                             class="btn-primary" display="always"/>
                 </header>
                 <field name="qbo_id" readonly="1"/>
-                <field name="name" readonly="1"/>
+                <field name="name"/>
                 <field name="source_type" readonly="1"/>
                 <field name="account_id" options="{'no_create': True}"/>
                 <field name="last_known_balance" readonly="1"/>
