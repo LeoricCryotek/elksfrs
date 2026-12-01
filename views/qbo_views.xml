@@ -511,12 +511,18 @@
         <field name="code">action = model.action_purge_sandbox_leftovers()</field>
     </record>
 
+    <!-- Historical xml_id qbo_action_purge_orphans_window was an
+         ir.actions.server in 3.4.0-3.5.4. Odoo refuses to change a
+         record's model, so we delete the old one and re-register under
+         a new xml_id. -->
+    <delete id="qbo_action_purge_orphans_window" model="ir.actions.server"/>
+
     <!-- Confirm-prompt wrapper for the "Purge Sandbox Expenses" menu.
          ir.actions.server has no confirm= field, so we wrap the
          server action in an act_window pointing at a tiny TransientModel
          that shows a scary message and only fires the purge on an
          explicit button click. -->
-    <record id="qbo_action_purge_orphans_window" model="ir.actions.act_window">
+    <record id="qbo_action_purge_orphans_confirm" model="ir.actions.act_window">
         <field name="name">Purge Sandbox QBO Expenses</field>
         <field name="res_model">elks.qbo.purge.confirm.wizard</field>
         <field name="view_mode">form</field>
@@ -536,7 +542,7 @@
     <menuitem id="qbo_menu_purge_orphans"
               name="Purge Sandbox QBO Expenses"
               parent="elksfrs.menu_elksfrs_config"
-              action="qbo_action_purge_orphans_window"
+              action="qbo_action_purge_orphans_confirm"
               sequence="900"
               groups="base.group_system"/>
 </odoo>
