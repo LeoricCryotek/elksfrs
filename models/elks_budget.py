@@ -159,6 +159,12 @@ class ElksBudget(models.Model):
         "QBO Quick Links", compute='_compute_qbo_quick_links_html',
         sanitize=False,
     )
+    treasurer_report_html = fields.Html(
+        "Live Treasurer's Report", compute='_compute_treasurer_report_html',
+        sanitize=False,
+        help="Compact balance-sheet summary from the latest imported QBO "
+             "Balance Sheet: Assets (Current + Fixed), Liabilities, Equity.",
+    )
     qbo_connection_id = fields.Many2one(
         'elks.qbo.connection', compute='_compute_qbo_connection',
         help="The active QBO connection, if any. Used by the dashboard "
@@ -1086,17 +1092,19 @@ class ElksBudget(models.Model):
 
         In upload-only mode the `connected` flag stays False (that was
         the OAuth sentinel), so we only require `active=True`. Prefers
-        the current company's connection, falls back to any active one.
+        the current env company's connection, falls back to any active.
+        elks.budget has no company_id field — we use env.company.
         """
         Conn = self.env['elks.qbo.connection'].sudo()
+        company_id = self.env.company.id
+        active_conn = Conn.search(
+            [('active', '=', True),
+             ('company_id', '=', company_id)],
+            limit=1)
+        if not active_conn:
+            active_conn = Conn.search([('active', '=', True)], limit=1)
         for rec in self:
-            conn = Conn.search(
-                [('active', '=', True),
-                 ('company_id', '=', rec.company_id.id)],
-                limit=1)
-            if not conn:
-                conn = Conn.search([('active', '=', True)], limit=1)
-            rec.qbo_connection_id = conn.id
+            rec.qbo_connection_id = active_conn.id
 
     @api.depends('qbo_connection_id')
     def _compute_qbo_bank_accounts_html(self):
@@ -1206,6 +1214,85 @@ class ElksBudget(models.Model):
                 f"</tr></thead>"
                 f"<tbody>{''.join(rows)}</tbody>"
                 f"</table>"
+                f"</div>"
+            )
+
+    @api.depends('qbo_connection_id')
+    def _compute_treasurer_report_html(self):
+        """Live Treasurer's Report — compact BS summary from cached QBO
+        account balances. Categorizes by Elks CoA code ranges:
+          10xxx → Current Assets · 15xxx → Fixed Assets
+          20xxx / 21xxx / 23xxx → Liabilities
+          29xxx → Equity (clearing account 29999 excluded — internal)
+        """
+        import html as _h
+        from datetime import date
+        Map = self.env['elks.qbo.account.map'].sudo()
+        currency = '$'
+        for rec in self:
+            conn = rec.qbo_connection_id
+            if not conn:
+                rec.treasurer_report_html = (
+                    "<div class='text-muted text-center p-3'>"
+                    "No Balance Sheet import yet. Run "
+                    "<em>QuickBooks Online → Import from QBO → "
+                    "4. Balance Sheet</em>.</div>")
+                continue
+            maps = Map.search([
+                ('connection_id', '=', conn.id),
+                ('account_id', '!=', False),
+            ])
+            as_of = max((m.balance_as_of for m in maps
+                         if m.balance_as_of), default=False)
+            current_assets = fixed_assets = 0.0
+            liabilities = equity = 0.0
+            for m in maps:
+                code = (m.account_id.code or '').strip()
+                bal = m.last_known_balance or 0.0
+                if not code:
+                    continue
+                if code.startswith('10'):
+                    current_assets += bal
+                elif code.startswith('15'):
+                    fixed_assets += bal
+                elif code.startswith(('20', '21', '23')):
+                    liabilities += bal
+                elif code.startswith('29') and code != '29999':
+                    equity += bal
+            total_assets = current_assets + fixed_assets
+            total_liab_equity = liabilities + equity
+            balance_check = (
+                "<small style='color:#060;'>✓ in balance</small>"
+                if abs(total_assets - total_liab_equity) < 1.00
+                else f"<small style='color:#c00;'>Δ {currency}"
+                     f"{(total_assets - total_liab_equity):+,.2f}</small>"
+            )
+            as_of_s = as_of.strftime('%b %-d, %Y') if as_of else '—'
+            rec.treasurer_report_html = (
+                f"<div>"
+                f"<div class='text-muted small mb-2'>As of {_h.escape(as_of_s)}</div>"
+                f"<table style='width:100%; font-size:.85em;'>"
+                f"<tbody>"
+                f"<tr><td colspan='2' style='font-weight:bold; padding-top:4px;'>Assets</td></tr>"
+                f"<tr><td style='padding-left:12px;'>Current Assets</td>"
+                f"<td style='text-align:right;'>{currency}{current_assets:,.2f}</td></tr>"
+                f"<tr><td style='padding-left:12px;'>Fixed Assets</td>"
+                f"<td style='text-align:right;'>{currency}{fixed_assets:,.2f}</td></tr>"
+                f"<tr style='border-top:1px solid #ccc;'>"
+                f"<td style='font-weight:bold;'>Total Assets</td>"
+                f"<td style='text-align:right; font-weight:bold;'>"
+                f"{currency}{total_assets:,.2f}</td></tr>"
+                f"<tr><td colspan='2' style='font-weight:bold; padding-top:8px;'>Liabilities and Equity</td></tr>"
+                f"<tr><td style='padding-left:12px;'>Liabilities</td>"
+                f"<td style='text-align:right;'>{currency}{liabilities:,.2f}</td></tr>"
+                f"<tr><td style='padding-left:12px;'>Equity</td>"
+                f"<td style='text-align:right;'>{currency}{equity:,.2f}</td></tr>"
+                f"<tr style='border-top:1px solid #ccc;'>"
+                f"<td style='font-weight:bold;'>Total L&amp;E</td>"
+                f"<td style='text-align:right; font-weight:bold;'>"
+                f"{currency}{total_liab_equity:,.2f}</td></tr>"
+                f"</tbody></table>"
+                f"<div class='text-center mt-2'>{balance_check}</div>"
                 f"</div>"
             )
 

@@ -31,27 +31,13 @@
                         <field name="qbo_connection_id" invisible="1"/>
                     </h4>
                     <div class="row mb-4">
-                        <!-- Needs Attention tile -->
-                        <div class="col-lg-3 col-md-6 mb-3">
-                            <div class="card border-0 shadow-sm h-100"
-                                 style="border-left: 4px solid #ffc107 !important;">
-                                <div class="card-body p-3">
-                                    <div class="text-muted small text-uppercase mb-2">
-                                        Needs Attention
-                                    </div>
-                                    <field name="qbo_needs_attention_html"
-                                           readonly="1" nolabel="1"/>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Bank Accounts tile -->
-                        <div class="col-lg-3 col-md-6 mb-3">
+                        <!-- 1. Bank Account Balance -->
+                        <div class="col-lg-4 col-md-6 mb-3">
                             <div class="card border-0 shadow-sm h-100"
                                  style="border-left: 4px solid #17a2b8 !important;">
                                 <div class="card-body p-3">
                                     <div class="text-muted small text-uppercase mb-2">
-                                        Bank Accounts
+                                        Bank Account Balance
                                     </div>
                                     <field name="qbo_bank_accounts_html"
                                            readonly="1" nolabel="1"/>
@@ -59,8 +45,22 @@
                             </div>
                         </div>
 
-                        <!-- Profit &amp; Loss tile -->
-                        <div class="col-lg-3 col-md-6 mb-3">
+                        <!-- 2. Live Treasurer's Report -->
+                        <div class="col-lg-4 col-md-6 mb-3">
+                            <div class="card border-0 shadow-sm h-100"
+                                 style="border-left: 4px solid #6c757d !important;">
+                                <div class="card-body p-3">
+                                    <div class="text-muted small text-uppercase mb-2">
+                                        Live Treasurer's Report
+                                    </div>
+                                    <field name="treasurer_report_html"
+                                           readonly="1" nolabel="1"/>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 3. Profit &amp; Loss -->
+                        <div class="col-lg-4 col-md-6 mb-3">
                             <div class="card border-0 shadow-sm h-100"
                                  style="border-left: 4px solid #28a745 !important;">
                                 <div class="card-body p-3">
@@ -73,19 +73,10 @@
                             </div>
                         </div>
 
-                        <!-- QBO Quick Links tile -->
-                        <div class="col-lg-3 col-md-6 mb-3">
-                            <div class="card border-0 shadow-sm h-100"
-                                 style="border-left: 4px solid #6c757d !important;">
-                                <div class="card-body p-3">
-                                    <div class="text-muted small text-uppercase mb-2">
-                                        QuickBooks Quick Links
-                                    </div>
-                                    <field name="qbo_quick_links_html"
-                                           readonly="1" nolabel="1"/>
-                                </div>
-                            </div>
-                        </div>
+                        <!-- Hidden: still computed for backward compat
+                             but no tile — QBO OAuth is archived. -->
+                        <field name="qbo_needs_attention_html" invisible="1"/>
+                        <field name="qbo_quick_links_html" invisible="1"/>
                     </div>
 
                     <!-- ===== Budget KPI Summary Cards ===== -->
