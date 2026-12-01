@@ -1154,7 +1154,10 @@ class ElksBudget(models.Model):
                         (row.get('debit') or 0.0) - (row.get('credit') or 0.0))
             rows = []
             for m in maps:
-                name = _h.escape(m.name or '')
+                # Prefer the live CoA name so renames show up immediately.
+                name = _h.escape(
+                    (m.account_id.display_name if m.account_id else m.name)
+                    or '')
                 qbo_bal = m.last_known_balance or 0.0
                 qbo_color = '#060' if qbo_bal >= 0 else '#c00'
                 odoo_bal = (odoo_balance_by_account_id.get(m.account_id.id, 0.0)
