@@ -1082,11 +1082,21 @@ class ElksBudget(models.Model):
     # ==================================================================
     @api.depends_context('company')
     def _compute_qbo_connection(self):
-        Conn = self.env['elks.qbo.connection']
+        """Pick the QBO connection that parents the imported balances.
+
+        In upload-only mode the `connected` flag stays False (that was
+        the OAuth sentinel), so we only require `active=True`. Prefers
+        the current company's connection, falls back to any active one.
+        """
+        Conn = self.env['elks.qbo.connection'].sudo()
         for rec in self:
-            rec.qbo_connection_id = Conn.search(
-                [('active', '=', True), ('connected', '=', True)],
-                limit=1).id
+            conn = Conn.search(
+                [('active', '=', True),
+                 ('company_id', '=', rec.company_id.id)],
+                limit=1)
+            if not conn:
+                conn = Conn.search([('active', '=', True)], limit=1)
+            rec.qbo_connection_id = conn.id
 
     @api.depends('qbo_connection_id')
     def _compute_qbo_bank_accounts_html(self):
