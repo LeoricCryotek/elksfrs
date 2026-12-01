@@ -1138,7 +1138,11 @@ class ElksBudget(models.Model):
                 code = m.account_id.code or ''
                 feed = re.fullmatch(r'EXCEL-\d{4}', m.qbo_id or '')
                 return bool(feed) or code.startswith(('101', '102', '103'))
-            maps = latest_maps.filtered(_is_cash)
+            cash_accounts = latest_maps.filtered(_is_cash).mapped('account_id')
+            # Include every row that rolls into the same GL account — e.g.
+            # the numbered 21200C card row plus its (8749) bank-feed row.
+            maps = latest_maps.filtered(
+                lambda m: _is_cash(m) or m.account_id in cash_accounts)
             if not maps:
                 rec.qbo_bank_accounts_html = (
                     "<div class='text-muted text-center p-3'>"

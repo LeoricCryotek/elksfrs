@@ -126,7 +126,7 @@ def transform_qbo_to_frs_actuals(
     if not lodge_number or not lodge_number.strip():
         raise ValueError("Lodge number is required.")
 
-    lodge_number = lodge_number.strip()
+    lodge_number = lodge_number.strip().zfill(4)  # FRS: 4-digit, e.g. 0896
     is_xlsx = (filename or '').lower().endswith(('.xlsx', '.xlsm', '.xls'))
 
     if is_xlsx:
@@ -590,7 +590,7 @@ def transform_qbo_to_frs_balance_sheet(
     if not lodge_number or not lodge_number.strip():
         raise ValueError("Lodge number is required.")
 
-    lodge_number = lodge_number.strip()
+    lodge_number = lodge_number.strip().zfill(4)  # FRS: 4-digit, e.g. 0896
     is_xlsx = (filename or '').lower().endswith(('.xlsx', '.xlsm', '.xls'))
 
     if is_xlsx:

@@ -219,7 +219,7 @@ class FrsExportWizard(models.TransientModel):
         writer.writerow(["LodgeNumber", "LodgeGLAccount", "Date", "Amount"])
         for (acct, date_str), amount in sorted(rows.items()):
             if abs(amount) >= 0.005:
-                writer.writerow([lodge_num, acct, date_str, f"{amount:.2f}"])
+                writer.writerow([str(lodge_num).strip().zfill(4), acct, date_str, f"{amount:.2f}"])
             else:
                 skipped_zero += 1
 
