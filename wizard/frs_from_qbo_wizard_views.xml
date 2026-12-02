@@ -33,6 +33,7 @@
                                 <field name="lodge_number"/>
                                 <field name="date_from"/>
                                 <field name="date_to"/>
+                                <field name="remap_codes"/>
                                 <field name="exclude_codes"/>
                                 <field name="name_map"/>
                             </group>

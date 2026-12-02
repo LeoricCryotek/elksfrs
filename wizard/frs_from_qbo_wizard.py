@@ -34,7 +34,15 @@ from .qbo_actuals_transform_wizard import (
 _PARAM_TYPES = 'elksfrs.frs_qbo_coa_types'
 _PARAM_EXCLUDE = 'elksfrs.frs_exclude_codes'
 _PARAM_NAMES = 'elksfrs.frs_unnumbered_map'
-_DEFAULT_EXCLUDE = '11000, 11001, 29200, 30151'
+_DEFAULT_EXCLUDE = ''
+_PARAM_REMAP = 'elksfrs.frs_remap_codes'
+# QBO housekeeping accounts Adaptive rejects. Reporting them under a
+# like-kind accepted account keeps every month balanced (dropping them
+# makes the month unbalanced and Adaptive rejects the file).
+_DEFAULT_REMAP = """11000 = 10250
+11001 = 10250
+29200 = 29900
+30151 = 30315"""
 # QBO accounts that have no GL number (bank feeds, sales-tax agency).
 # Each must report under a real number or the month won't balance.
 _DEFAULT_NAMES = """ENTERTAINMENT CHECKING (0043) = 10211
@@ -86,6 +94,13 @@ class FrsFromQboWizard(models.TransientModel):
              "clearing / uncategorized accounts until they're cleaned "
              "up in QBO). Remembered for next time.")
 
+    remap_codes = fields.Text(
+        'Report these accounts as',
+        default=lambda self: self.env['ir.config_parameter'].sudo()
+        .get_param(_PARAM_REMAP, _DEFAULT_REMAP),
+        help="One per line: QBO account = account to report it under. "
+             "For QBO accounts Adaptive rejects. Moving them keeps the "
+             "month balanced; leaving them out does not.")
     name_map = fields.Text(
         'Accounts with no number in QBO',
         default=lambda self: self.env['ir.config_parameter'].sudo()
@@ -175,6 +190,14 @@ class FrsFromQboWizard(models.TransientModel):
         self.env['ir.config_parameter'].sudo().set_param(
             _PARAM_EXCLUDE, ', '.join(sorted(exclude)))
 
+        remap = {}
+        for line in (self.remap_codes or '').splitlines():
+            if '=' in line:
+                a, b = line.split('=', 1)
+                if a.strip() and b.strip():
+                    remap[a.strip().upper()] = b.strip().upper()
+        self.env['ir.config_parameter'].sudo().set_param(
+            _PARAM_REMAP, self.remap_codes or '')
         names = {}
         for line in (self.name_map or '').splitlines():
             if '=' in line:
@@ -212,6 +235,7 @@ class FrsFromQboWizard(models.TransientModel):
             if acct in exclude:
                 left_out[month_end] += amt
                 continue
+            acct = remap.get(acct, acct)
             totals[(acct, month_end)] += amt
             net[month_end] += amt
 
