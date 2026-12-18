@@ -65,3 +65,4 @@ qbo_vendor_import_wizard_manager,QBO vendor import wizard,model_elks_qbo_vendor_
 qbo_purge_confirm_wizard_admin,QBO purge confirm wizard,model_elks_qbo_purge_confirm_wizard,base.group_system,1,1,1,1
 frs_from_qbo_wizard_user,FRS from QBO wizard,model_elks_frs_from_qbo_wizard,elksfrs.group_elksfrs_user,1,1,1,1
 qbo_pay_check_manager,QBO pay by check wizard,model_elks_qbo_pay_check,elksfrs.group_elksfrs_manager,1,1,1,1
+access_budget_report_wizard_user,elks.budget.report.wizard.user,model_elks_budget_report_wizard,base.group_user,1,1,1,1

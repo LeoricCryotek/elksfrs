@@ -15,3 +15,4 @@ from . import journal_po_match_wizard
 from . import qbo_vendor_import_wizard
 from . import qbo_purge_confirm_wizard
 from . import frs_from_qbo_wizard
+from . import budget_report_wizard

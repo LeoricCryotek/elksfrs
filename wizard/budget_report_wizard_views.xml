@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_elks_budget_report_wizard" model="ir.ui.view">
+        <field name="name">elks.budget.report.wizard.form</field>
+        <field name="model">elks.budget.report.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Print Budget Report">
+                <field name="budget_id" invisible="1"/>
+                <p class="text-muted">Tick the sections to print. Leave them all unticked to print every section.</p>
+                <group>
+                    <group string="Sections">
+                        <field name="sec_lounge"/><field name="sec_kitchen"/><field name="sec_antlers"/><field name="sec_house"/>
+                    </group>
+                    <group string=" ">
+                        <field name="sec_rentals"/><field name="sec_charity"/><field name="sec_entertainment"/><field name="sec_other"/>
+                    </group>
+                </group>
+                <group string="Include">
+                    <field name="include_expense"/><field name="include_income"/>
+                </group>
+                <footer>
+                    <button name="action_print" type="object" string="Print" class="btn-primary"/>
+                    <button string="Cancel" special="cancel" class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+    <record id="action_elks_budget_report_wizard" model="ir.actions.act_window">
+        <field name="name">Print Budget Report</field>
+        <field name="res_model">elks.budget.report.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+    <!-- Budget form: button next to Print Budget Status; account form: the section -->
+    <record id="view_elks_budget_form_section_report" model="ir.ui.view">
+        <field name="name">elks.budget.form.section.report</field>
+        <field name="model">elks.budget</field>
+        <field name="inherit_id" ref="elksfrs.view_elks_budget_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="%(elksfrs.action_elks_budget_report_wizard)d" type="action"
+                        string="Print Budget Report" class="btn-primary"/>
+            </xpath>
+        </field>
+    </record>
+    <record id="view_elks_account_form_section" model="ir.ui.view">
+        <field name="name">elks.account.form.section</field>
+        <field name="model">elks.account</field>
+        <field name="inherit_id" ref="elksfrs.view_elks_account_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='department_id']" position="after">
+                <field name="x_report_section"/>
+            </xpath>
+        </field>
+    </record>
+    <record id="view_elks_account_tree_section" model="ir.ui.view">
+        <field name="name">elks.account.list.section</field>
+        <field name="model">elks.account</field>
+        <field name="inherit_id" ref="elksfrs.view_elks_account_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='department_id']" position="after">
+                <field name="x_report_section" optional="show"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

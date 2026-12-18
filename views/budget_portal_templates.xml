@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- HUMAN: "Lodge Budget" card on My Account (officers, Board, FRS users only: the count is 0 for
+         everyone else, which hides the card) and the /my/budget page with one bar per GL line.
+         AI: values come from controllers/budget_portal.py (_row: w_spent / w_enc / w_req are
+         percentages of the line's budget for the stacked bar; level = ok / warn (90%+) / over). -->
+    <template id="portal_my_home_elks_budget" name="Portal My Home : Lodge Budget"
+              inherit_id="portal.portal_my_home" priority="45">
+        <xpath expr="//div[hasclass('o_portal_docs')]" position="inside">
+            <t t-call="portal.portal_docs_entry">
+                <t t-set="icon" t-value="'/elksfrs/static/description/icon.png'"/>
+                <t t-set="title">Lodge Budget</t>
+                <t t-set="url" t-value="'/my/budget'"/>
+                <t t-set="text">Budget, spent and remaining by GL account, live</t>
+                <t t-set="placeholder_count" t-value="'budget_lines'"/>
+            </t>
+        </xpath>
+    </template>
+
+    <template id="portal_elks_budget" name="Lodge Budget">
+        <t t-call="portal.portal_layout">
+            <t t-set="breadcrumbs_searchbar" t-value="True"/>
+            <t t-call="portal.portal_searchbar">
+                <t t-set="title">Lodge Budget</t>
+            </t>
+            <div class="o_elks_budget mt-3">
+                <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2">
+                    <h3 class="mb-0"><t t-esc="budget.name or 'Lodge Budget'"/></h3>
+                    <small class="text-muted">Live as of <t t-esc="as_of"/> · from the ledger and open purchase orders</small>
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-2 my-3">
+                <div class="btn-group" role="group">
+                    <a t-attf-href="/my/budget?show=expense" t-attf-class="btn btn-sm #{'btn-primary' if show != 'income' else 'btn-outline-primary'}">Expenses</a>
+                    <a t-attf-href="/my/budget?show=income" t-attf-class="btn btn-sm #{'btn-primary' if show == 'income' else 'btn-outline-primary'}">Income</a>
+                </div>
+                    <a t-attf-href="/my/budget/print?show=#{show}#{'&amp;section=' + section if section else ''}" target="_blank" class="btn btn-sm btn-outline-secondary"><i class="fa fa-print"/> Print <t t-esc="'this section' if section else 'report'"/></a>
+                    <a t-if="not section" href="/my/budget/print" target="_blank" class="btn btn-sm btn-outline-secondary">Print full report (expenses + income)</a>
+                </div>
+                <div class="mb-3 d-flex flex-wrap gap-1 d-print-none">
+                    <a t-attf-href="/my/budget?show=#{show}" t-attf-class="badge rounded-pill #{'text-bg-dark' if not section else 'text-bg-light border'} text-decoration-none">All sections</a>
+                    <t t-foreach="all_secs" t-as="d">
+                        <a t-attf-href="/my/budget?show=#{show}&amp;section=#{d[0]}" t-attf-class="badge rounded-pill #{'text-bg-dark' if section == d[0] else 'text-bg-light border'} text-decoration-none" t-esc="d[1]"/>
+                    </t>
+                </div>
+                <div class="small text-muted mb-3">
+                    <span class="d-inline-block me-1" style="width:12px;height:12px;background:#1f4e79;border-radius:2px;vertical-align:middle"/><t t-esc="'Received' if show == 'income' else 'Spent'"/>
+                    <t t-if="show != 'income'">
+                        <span class="d-inline-block ms-3 me-1" style="width:12px;height:12px;background:#e0a526;border-radius:2px;vertical-align:middle"/>Encumbered (approved POs, not yet paid)
+                        <span class="d-inline-block ms-3 me-1" style="width:12px;height:12px;background:#9fc3e6;border-radius:2px;vertical-align:middle"/>Requested (awaiting vote)
+                    </t>
+                </div>
+                <div class="card mb-4">
+                    <div class="card-body py-2 d-flex flex-wrap justify-content-between gap-2">
+                        <div><div class="small text-muted">Budgeted</div><strong t-esc="totals['budget']" t-options="{'widget': 'monetary', 'display_currency': cur}"/></div>
+                        <div><div class="small text-muted"><t t-esc="'Received' if show == 'income' else 'Spent'"/></div><strong t-esc="totals.get('spent', totals['used'])" t-options="{'widget': 'monetary', 'display_currency': cur}"/></div>
+                        <div t-if="show != 'income'"><div class="small text-muted">Encumbered</div><strong t-esc="totals.get('encumbered', 0.0)" t-options="{'widget': 'monetary', 'display_currency': cur}"/></div>
+                        <div t-if="show != 'income' and totals.get('requested')"><div class="small text-muted">Requested</div><strong t-esc="totals.get('requested', 0.0)" t-options="{'widget': 'monetary', 'display_currency': cur}"/></div>
+                        <div><div class="small text-muted"><t t-esc="'Still to come' if show == 'income' else 'Remaining'"/></div><strong t-esc="totals['remaining']" t-options="{'widget': 'monetary', 'display_currency': cur}"/></div>
+                        <div><div class="small text-muted"><t t-esc="'% received' if show == 'income' else '% used (spent + encumbered + requested)'"/></div><strong><t t-esc="'%.1f' % totals['pct']"/>%</strong></div>
+                    </div>
+                </div>
+                <t t-foreach="depts" t-as="g">
+                    <div class="d-flex justify-content-between align-items-baseline border-bottom mb-2 mt-4">
+                        <h5 class="mb-1" t-esc="g['label']"/>
+                        <small class="text-muted"><t t-esc="'%.1f' % g['pct']"/>%<t t-if="show != 'income' and g.get('encumbered')"> · <t t-esc="g['encumbered']" t-options="{'widget': 'monetary', 'display_currency': cur}"/> encumbered</t> · <t t-esc="g['remaining']" t-options="{'widget': 'monetary', 'display_currency': cur}"/> left of <t t-esc="g['budget']" t-options="{'widget': 'monetary', 'display_currency': cur}"/></small>
+                    </div>
+                    <t t-foreach="g['rows']" t-as="r">
+                        <div class="mb-3">
+                            <div class="d-flex justify-content-between small">
+                                <span><span class="text-muted" t-esc="r['code']"/> <strong t-esc="r['name']"/></span>
+                                <span t-attf-class="#{'text-danger fw-bold' if r['level'] == 'over' and not r['income'] else ('text-warning fw-bold' if r['level'] == 'warn' and not r['income'] else '')}"><t t-esc="'%.1f' % r['pct']"/>%</span>
+                            </div>
+                            <div class="progress" style="height:18px" role="progressbar" t-att-aria-valuenow="round(r['pct'])" aria-valuemin="0" aria-valuemax="100" t-att-aria-label="r['name']">
+                                <div class="progress-bar" t-attf-style="width:#{r['w_spent']}%;background:#{'#b02a37' if r['level'] == 'over' and not r['income'] else '#1f4e79'}"/>
+                                <div class="progress-bar" t-attf-style="width:#{r['w_enc']}%;background:#e0a526"/>
+                                <div class="progress-bar" t-attf-style="width:#{r['w_req']}%;background:#9fc3e6"/>
+                            </div>
+                            <div class="d-flex flex-wrap justify-content-between small text-muted mt-1">
+                                <span>
+                                    <t t-esc="r['spent']" t-options="{'widget': 'monetary', 'display_currency': cur}"/> <t t-esc="'received' if r['income'] else 'spent'"/>
+                                    <t t-if="r['encumbered']"> · <t t-esc="r['encumbered']" t-options="{'widget': 'monetary', 'display_currency': cur}"/> encumbered</t>
+                                    <t t-if="r['requested']"> · <t t-esc="r['requested']" t-options="{'widget': 'monetary', 'display_currency': cur}"/> requested</t>
+                                </span>
+                                <span>
+                                    <t t-if="r['remaining'] &gt;= 0"><t t-esc="r['remaining']" t-options="{'widget': 'monetary', 'display_currency': cur}"/> <t t-esc="'to come' if r['income'] else 'remaining'"/></t>
+                                    <t t-else=""><span t-attf-class="#{'text-success' if r['income'] else 'text-danger'}"><t t-esc="-r['remaining']" t-options="{'widget': 'monetary', 'display_currency': cur}"/> <t t-esc="'over budget (good)' if r['income'] else 'over budget'"/></span></t>
+                                    of <t t-esc="r['budget']" t-options="{'widget': 'monetary', 'display_currency': cur}"/>
+                                </span>
+                            </div>
+                        </div>
+                    </t>
+                </t>
+                <p t-if="not depts" class="text-muted">No budget lines to show.</p>
+            </div>
+        </t>
+    </template>
+
+    <!-- Backend: the same page from Elks FRS → FRS Reporting -->
+    <record id="action_elks_budget_live" model="ir.actions.act_url">
+        <field name="name">Live Budget (bars)</field>
+        <field name="url">/my/budget</field>
+        <field name="target">new</field>
+    </record>
+    <menuitem id="menu_elks_budget_live" name="Live Budget (bars)" action="action_elks_budget_live"
+              parent="elksfrs.menu_elksfrs_reporting" sequence="1"/>
+</odoo>

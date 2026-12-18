@@ -19,3 +19,5 @@ from . import elks_cash_count
 from . import elks_cash_movement
 
 from . import qbo
+from . import budget_sections
+from . import budget_section_report

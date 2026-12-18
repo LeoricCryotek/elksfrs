@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- HUMAN: clean printable budget report. Page 1 = summary by section; then one table per section
+         (Lounge, Kitchen, Antlers, House …) with a small bar per account. Expenses first, then income.
+         AI: values from report.elksfrs.report_budget_sections (rep[doc.id], money(), scope). -->
+    <record id="action_report_budget_sections" model="ir.actions.report">
+        <field name="name">Budget Report (by section)</field>
+        <field name="model">elks.budget</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">elksfrs.report_budget_sections</field>
+        <field name="report_file">elksfrs.report_budget_sections</field>
+        <field name="print_report_name">'Budget Report - %s' % (object.name)</field>
+        <field name="binding_model_id" ref="elksfrs.model_elks_budget"/>
+        <field name="binding_type">report</field>
+        <field name="paperformat_id" ref="elksfrs.paperformat_budget_landscape"/>
+    </record>
+
+    <template id="report_budget_sections">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="doc">
+                <t t-set="R" t-value="rep[doc.id]"/>
+                <div class="page" style="font-size: 11px; font-family: Helvetica, Arial, sans-serif; color: #222;">
+                    <style>
+                        .br-head { border-bottom: 3px solid #4b1e5e; padding-bottom: 6px; margin-bottom: 10px; }
+                        .br-head h1 { font-size: 20px; margin: 0; color: #4b1e5e; }
+                        .br-head .sub { color: #555; font-size: 11px; }
+                        h2.br-kind { font-size: 15px; margin: 14px 0 6px 0; color: #4b1e5e; }
+                        h3.br-sec { font-size: 13px; margin: 14px 0 4px 0; background: #f1ecf4; padding: 4px 8px; border-left: 4px solid #4b1e5e; }
+                        table.br { width: 100%; border-collapse: collapse; page-break-inside: auto; table-layout: fixed; }
+                        table.br tr { page-break-inside: avoid; }
+                        table.br th { text-align: right; font-size: 10px; text-transform: uppercase; color: #555; border-bottom: 1.5px solid #888; padding: 3px 5px; }
+                        table.br th.l, table.br td.l { text-align: left; }
+                        table.br td { text-align: right; padding: 3px 5px; border-bottom: 1px solid #e3e3e3; white-space: nowrap; }
+                        table.br td.acct { text-align: left; white-space: normal; }
+                        table.br tr.sub td { font-weight: bold; border-top: 1.5px solid #888; border-bottom: none; background: #fafafa; }
+                        .bar { width: 120px; height: 9px; background: #e6e6e6; display: inline-block; vertical-align: middle; position: relative; }
+                        .bar span { position: absolute; top: 0; height: 9px; }
+                        .over { color: #b02a37; font-weight: bold; }
+                        .warn { color: #b8860b; font-weight: bold; }
+                        .key span.sw { display: inline-block; width: 10px; height: 9px; margin: 0 3px 0 10px; vertical-align: middle; }
+                    </style>
+                    <div class="br-head">
+                        <h1>Lewiston Elks Lodge #896 | <t t-esc="doc.name"/></h1>
+                        <div class="sub"><t t-esc="scope"/> | printed <t t-esc="printed"/> | Spent = posted ledger; Encumbered = approved purchase orders not yet paid; Requested = awaiting Board / Floor vote</div>
+                    </div>
+
+                    <t t-foreach="kinds" t-as="kind">
+                        <t t-set="secs" t-value="R[kind]"/>
+                        <t t-set="T" t-value="R['totals'][kind]"/>
+                        <t t-set="inc" t-value="kind == 'income'"/>
+                        <t t-if="secs">
+                            <h2 class="br-kind"><t t-esc="'Income' if inc else 'Expenses'"/> | summary</h2>
+                            <table class="br">
+<t t-if="inc"><colgroup><col style="width:36%"/><col style="width:14%"/><col style="width:14%"/><col style="width:14%"/><col style="width:8%"/><col style="width:14%"/></colgroup></t><t t-else=""><colgroup><col style="width:30%"/><col style="width:11%"/><col style="width:11%"/><col style="width:9%"/><col style="width:9%"/><col style="width:11%"/><col style="width:7%"/><col style="width:12%"/></colgroup></t>
+                                <thead><tr>
+                                    <th class="l">Section</th><th>Budgeted</th>
+                                    <th><t t-esc="'Received' if inc else 'Spent'"/></th>
+                                    <th t-if="not inc">Encumbered</th><th t-if="not inc">Requested</th>
+                                    <th><t t-esc="'Still to come' if inc else 'Remaining'"/></th><th>% of budget</th><th class="l"> </th>
+                                </tr></thead>
+                                <tbody>
+                                    <tr t-foreach="secs" t-as="g">
+                                        <td class="acct"><strong t-esc="g['label']"/></td>
+                                        <td t-esc="money(g['budget'])"/><td t-esc="money(g['spent'])"/>
+                                        <td t-if="not inc" t-esc="money(g['encumbered'])"/><td t-if="not inc" t-esc="money(g['requested'])"/>
+                                        <td t-att-class="'over' if g['remaining'] &lt; 0 and not inc else ''"><t t-if="inc and g['remaining'] &lt; 0">+<t t-esc="money(-g['remaining'])"/> over</t><t t-else="" t-esc="money(g['remaining'])"/></td>
+                                        <td t-att-class="'' if inc else ('over' if g['pct'] &gt; 100 else ('warn' if g['pct'] &gt;= 90 else ''))"><t t-esc="'%.1f' % g['pct']"/>%</td>
+                                        <td class="l"><span class="bar"><span t-attf-style="left:0;width:#{min(100, max(0, g['pct']))}%;background:#{'#b02a37' if g['pct'] &gt; 100 and not inc else '#1f4e79'}"/></span></td>
+                                    </tr>
+                                    <tr class="sub">
+                                        <td class="acct">Total</td><td t-esc="money(T['budget'])"/><td t-esc="money(T['spent'])"/>
+                                        <td t-if="not inc" t-esc="money(T['encumbered'])"/><td t-if="not inc" t-esc="money(T['requested'])"/>
+                                        <td><t t-if="inc and T['remaining'] &lt; 0">+<t t-esc="money(-T['remaining'])"/> over</t><t t-else="" t-esc="money(T['remaining'])"/></td><td><t t-esc="'%.1f' % T['pct']"/>%</td><td/>
+                                    </tr>
+                                </tbody>
+                            </table>
+                            <div class="key" style="margin-top:6px;font-size:10px;color:#555">
+                                Bars: <span class="sw" style="background:#1f4e79"/><t t-esc="'Received' if inc else 'Spent'"/>
+                                <t t-if="not inc"><span class="sw" style="background:#e0a526"/>Encumbered <span class="sw" style="background:#9fc3e6"/>Requested <span class="sw" style="background:#b02a37"/>Over budget</t>
+                            </div>
+                            <t t-foreach="secs" t-as="g">
+                                <h3 class="br-sec"><t t-esc="g['label']"/> | <t t-esc="'income' if inc else 'expenses'"/> - <t t-esc="'%.1f' % g['pct']"/>% of <t t-esc="money(g['budget'])"/></h3>
+                                <table class="br">
+<t t-if="inc"><colgroup><col style="width:36%"/><col style="width:14%"/><col style="width:14%"/><col style="width:14%"/><col style="width:8%"/><col style="width:14%"/></colgroup></t><t t-else=""><colgroup><col style="width:30%"/><col style="width:11%"/><col style="width:11%"/><col style="width:9%"/><col style="width:9%"/><col style="width:11%"/><col style="width:7%"/><col style="width:12%"/></colgroup></t>
+                                    <thead><tr>
+                                        <th class="l">Account</th><th>Budgeted</th><th><t t-esc="'Received' if inc else 'Spent'"/></th>
+                                        <th t-if="not inc">Encumbered</th><th t-if="not inc">Requested</th>
+                                        <th><t t-esc="'Still to come' if inc else 'Remaining'"/></th><th>%</th><th class="l"> </th>
+                                    </tr></thead>
+                                    <tbody>
+                                        <tr t-foreach="g['rows']" t-as="r">
+                                            <td class="acct"><span style="color:#777" t-esc="r['code']"/> <t t-esc="r['name']"/></td>
+                                            <td t-esc="money(r['budget'])"/><td t-esc="money(r['spent'])"/>
+                                            <td t-if="not inc" t-esc="money(r['encumbered'])"/><td t-if="not inc" t-esc="money(r['requested'])"/>
+                                            <td t-att-class="'over' if r['remaining'] &lt; 0 and not inc else ''"><t t-if="inc and r['remaining'] &lt; 0">+<t t-esc="money(-r['remaining'])"/> over</t><t t-else="" t-esc="money(r['remaining'])"/></td>
+                                            <td t-att-class="'' if inc else ('over' if r['level'] == 'over' else ('warn' if r['level'] == 'warn' else ''))"><t t-esc="'%.1f' % r['pct']"/>%</td>
+                                            <td class="l"><span class="bar">
+                                                <span t-attf-style="left:0;width:#{r['w_spent']}%;background:#{'#b02a37' if r['level'] == 'over' and not inc else '#1f4e79'}"/>
+                                                <span t-attf-style="left:#{r['w_spent']}%;width:#{r['w_enc']}%;background:#e0a526"/>
+                                                <span t-attf-style="left:#{r['w_spent'] + r['w_enc']}%;width:#{r['w_req']}%;background:#9fc3e6"/>
+                                            </span></td>
+                                        </tr>
+                                        <tr class="sub">
+                                            <td class="acct"><t t-esc="g['label']"/> total</td><td t-esc="money(g['budget'])"/><td t-esc="money(g['spent'])"/>
+                                            <td t-if="not inc" t-esc="money(g['encumbered'])"/><td t-if="not inc" t-esc="money(g['requested'])"/>
+                                            <td><t t-if="inc and g['remaining'] &lt; 0">+<t t-esc="money(-g['remaining'])"/> over</t><t t-else="" t-esc="money(g['remaining'])"/></td><td><t t-esc="'%.1f' % g['pct']"/>%</td><td/>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </t>
+                            <p t-if="kind == 'expense' and 'income' in kinds and R['income']" style="page-break-after: always;"/>
+                        </t>
+                    </t>
+                    <p t-if="not R['expense'] and not R['income']">No budget lines in this selection.</p>
+                </div>
+            </t>
+        </t>
+    </template>
+</odoo>
