@@ -75,6 +75,7 @@
                     </group>
                     <group string="Status">
                         <field name="pending_review_count" readonly="1"/>
+                        <field name="last_intuit_tid" readonly="1" invisible="not last_intuit_tid"/>
                         <field name="last_sync" invisible="1"/>
                         <field name="last_error" invisible="1"/>
                         <field name="auto_post_when_mapped" invisible="1"/>

@@ -1,5 +1,6 @@
 import logging
 import secrets
+import time
 from psycopg2 import errors
 from datetime import timedelta
 from urllib.parse import urlencode
@@ -12,6 +13,46 @@ from . import reports as _qbo_reports
 
 TOKEN_URL = 'https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer'
 _logger = logging.getLogger(__name__)
+
+# OAuth endpoints come from Intuit's discovery document (cached a day); these are the fallback
+# if the document can't be reached, so a discovery outage never blocks connecting or refreshing.
+DISCOVERY_URLS = {
+    'production': 'https://developer.api.intuit.com/.well-known/openid_configuration',
+    'sandbox': 'https://developer.api.intuit.com/.well-known/openid_sandbox_configuration',
+}
+FALLBACK_ENDPOINTS = {
+    'authorization_endpoint': 'https://appcenter.intuit.com/connect/oauth2',
+    'token_endpoint': TOKEN_URL,
+    'revocation_endpoint': 'https://developer.api.intuit.com/v2/oauth2/tokens/revoke',
+}
+_DISCOVERY_TTL = 24 * 3600
+_discovery_cache = {}
+
+
+def intuit_endpoints(environment):
+    """{authorization_endpoint, token_endpoint, revocation_endpoint} from Intuit's discovery document"""
+    env = 'sandbox' if environment == 'sandbox' else 'production'
+    hit = _discovery_cache.get(env)
+    if hit and time.time() - hit[0] < _DISCOVERY_TTL:
+        return hit[1]
+    found = dict(FALLBACK_ENDPOINTS)
+    try:
+        response = requests.get(DISCOVERY_URLS[env], headers={'Accept': 'application/json'}, timeout=15)
+        doc = response.json() if response.status_code == 200 else {}
+        for key in FALLBACK_ENDPOINTS:
+            url = doc.get(key) if isinstance(doc, dict) else None
+            # only accept HTTPS Intuit addresses from the document
+            if isinstance(url, str) and url.startswith('https://') and url.split('/')[2].endswith('.intuit.com'):
+                found[key] = url
+        _discovery_cache[env] = (time.time(), found)
+    except (requests.RequestException, ValueError) as exc:
+        _logger.warning('Intuit discovery document unavailable (%s); using the built-in OAuth endpoints.', exc)
+    return found
+
+
+def intuit_tid(response):
+    """Intuit's transaction id for a response (give it to Intuit support when something fails)"""
+    return (getattr(response, 'headers', None) or {}).get('intuit_tid') or ''
 
 
 class Connection(models.Model):
@@ -61,6 +102,10 @@ class Connection(models.Model):
     )
     last_sync = fields.Datetime(readonly=True, copy=False)
     last_error = fields.Text(readonly=True, copy=False)
+    last_intuit_tid = fields.Char(
+        'Last Intuit transaction ID', readonly=True, copy=False,
+        help="The intuit_tid of the most recent QuickBooks API response. Quote it to Intuit support when "
+             "troubleshooting; failed calls also include it in their error message.")
     mapping_ids = fields.One2many('elks.qbo.account.map', 'connection_id')
     vendor_ids = fields.One2many('elks.qbo.vendor.map', 'connection_id')
     purchase_workflow_available = fields.Boolean(compute='_compute_purchase_workflow_available')
@@ -228,7 +273,7 @@ class Connection(models.Model):
         request.session['elks_qbo_oauth'] = {'state': state, 'connection': self.id, 'uid': self.env.uid,
                                            'expires': (fields.Datetime.now() + timedelta(minutes=10)).isoformat()}
         return {'type': 'ir.actions.act_url', 'target': 'self', 'url':
-                'https://appcenter.intuit.com/connect/oauth2?' + urlencode({
+                intuit_endpoints(self.environment)['authorization_endpoint'] + '?' + urlencode({
                     'client_id': self.client_id, 'response_type': 'code',
                     'scope': 'com.intuit.quickbooks.accounting', 'redirect_uri': self.redirect_uri, 'state': state})}
 
@@ -264,15 +309,15 @@ class Connection(models.Model):
         if self.refresh_token and self.client_id and self.client_secret:
             try:
                 response = requests.post(
-                    'https://developer.api.intuit.com/v2/oauth2/tokens/revoke',
+                    intuit_endpoints(self.environment)['revocation_endpoint'],
                     auth=(self.client_id, self.client_secret),
                     json={'token': self.refresh_token},
                     headers={'Accept': 'application/json'}, timeout=30)
                 if response.status_code != 200:
                     _logger.warning(
                         'QBO token revocation returned HTTP %s for connection '
-                        '%s; clearing local state anyway.',
-                        response.status_code, self.id)
+                        '%s (intuit_tid %s); clearing local state anyway.',
+                        response.status_code, self.id, intuit_tid(response))
             except requests.RequestException as exc:
                 _logger.warning(
                     'QBO token revocation endpoint unreachable (%s); clearing '
@@ -298,14 +343,28 @@ class Connection(models.Model):
                     'sticky': False,
                 }}
 
+    def _note_tid(self, response, what):
+        """Keep the intuit_tid of every API response (last one on the connection, failures in the log)"""
+        tid = intuit_tid(response)
+        if tid:
+            self.sudo().write({'last_intuit_tid': tid})
+            if getattr(response, 'status_code', 200) >= 400:
+                _logger.warning('QBO %s failed: HTTP %s, intuit_tid %s (connection %s)', what, response.status_code, tid, self.id)
+            else:
+                _logger.debug('QBO %s: intuit_tid %s', what, tid)
+        return tid
+
     def _token(self, data):
         self.ensure_one()
         conn = self.sudo()
         try:
-            response = requests.post(TOKEN_URL, auth=(conn.client_id, conn.client_secret), data=data,
+            response = requests.post(intuit_endpoints(conn.environment)['token_endpoint'],
+                                     auth=(conn.client_id, conn.client_secret), data=data,
                                      headers={'Accept': 'application/json'}, timeout=30)
+            tid = conn._note_tid(response, 'token')
             if response.status_code != 200:
-                raise UserError(_('QuickBooks authorization failed (HTTP %s). Reconnect if necessary.') % response.status_code)
+                raise UserError(_('QuickBooks authorization failed (HTTP %(code)s, intuit_tid %(tid)s). Reconnect if necessary.')
+                                % {'code': response.status_code, 'tid': tid or '-'})
             token = response.json()
             conn.write({'access_token': token['access_token'], 'refresh_token': token['refresh_token'],
                         'expires_at': fields.Datetime.now() + timedelta(seconds=int(token['expires_in'])), 'connected': True})
@@ -355,10 +414,11 @@ class Connection(models.Model):
                          'Authorization': 'Bearer ' + conn.access_token},
                 timeout=90,  # reports can be slower than entity queries
             )
+            tid = self._note_tid(response, 'report ' + report_name)
             if response.status_code != 200:
                 raise UserError(_(
-                    'QuickBooks report %(name)s failed (HTTP %(code)s). Retry.'
-                ) % {'name': report_name, 'code': response.status_code})
+                    'QuickBooks report %(name)s failed (HTTP %(code)s, intuit_tid %(tid)s). Retry.'
+                ) % {'name': report_name, 'code': response.status_code, 'tid': tid or '-'})
             data = response.json()
         except (requests.RequestException, ValueError):
             raise UserError(_(
@@ -385,8 +445,10 @@ class Connection(models.Model):
                 response = requests.get(f'https://{host}/v3/company/{self.realm_id}/query',
                                         params={'query': query}, headers={'Accept': 'application/json',
                                         'Authorization': 'Bearer ' + conn.access_token}, timeout=45)
+                tid = self._note_tid(response, 'query ' + entity)
                 if response.status_code != 200:
-                    raise UserError(_('QuickBooks query failed (HTTP %s). Retry the pull.') % response.status_code)
+                    raise UserError(_('QuickBooks query failed (HTTP %(code)s, intuit_tid %(tid)s). Retry the pull.')
+                                    % {'code': response.status_code, 'tid': tid or '-'})
                 data = response.json()
                 if not isinstance(data, dict) or 'Fault' in data or not isinstance(data.get('QueryResponse'), dict):
                     raise UserError(_('QuickBooks returned an invalid query response. No missing records were inferred.'))
