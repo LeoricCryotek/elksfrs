@@ -8,6 +8,11 @@
         <field name="name">elks.qbo.connection.form</field><field name="model">elks.qbo.connection</field>
         <field name="arch" type="xml"><form>
             <header>
+                <button name="action_connect" type="object" string="Connect to QuickBooks" class="btn-primary"
+                        groups="base.group_system" invisible="connected"/>
+                <button name="action_pull" type="object" string="Sync Now" class="btn-primary" invisible="not connected"/>
+                <button name="action_disconnect" type="object" string="Disconnect" groups="base.group_system"
+                        invisible="not connected" confirm="Disconnect QuickBooks? Tokens are revoked and cleared; mappings stay."/>
                 <button name="action_purge_all_data" type="object"
                         string="Purge All QBO Data"
                         groups="base.group_system"
@@ -15,20 +20,15 @@
                         confirm="DELETE every account and vendor mapping on this connection. Cannot be undone — are you sure?"/>
             </header>
             <sheet>
-                <!-- Upload-only mode: the Intuit OAuth integration has
-                     been archived. This connection record exists to
-                     parent the account + vendor mapping tables used
-                     by the Excel import wizards. -->
-                <div class="alert alert-info" role="alert"
-                     style="border-left: 6px solid #0066aa;">
-                    <strong>Upload-only mode.</strong>
-                    The live Intuit OAuth integration is archived —
-                    maintaining an Intuit developer account for a single
-                    lodge isn't worth the overhead. This record parents
-                    the account and vendor mapping tables used by the
-                    Excel import flow:
-                    <em>QuickBooks Online → Import from QBO</em>.
-                    Connect/Disconnect buttons intentionally hidden.
+                <!-- Live connection: an administrator enters the Intuit app's Client ID / Secret, adds the
+                     Redirect URI below to the Intuit app, then clicks Connect to QuickBooks. -->
+                <div class="alert alert-success" role="status" invisible="not connected">
+                    <strong>Connected to QuickBooks</strong> (company <field name="realm_id" readonly="1" class="oe_inline"/>).
+                </div>
+                <div class="alert alert-info" role="alert" invisible="connected" groups="base.group_system">
+                    <strong>Not connected.</strong> Enter the Client ID and Client Secret from the Intuit app
+                    (Keys &amp; credentials), make sure the Redirect URI below is listed in the Intuit app, pick the
+                    Environment, Save, then click <em>Connect to QuickBooks</em>.
                 </div>
 
                 <div class="alert alert-info" role="alert" invisible="purchase_workflow_available">
@@ -66,18 +66,19 @@
                         <!-- Live-sync fields hidden in upload-only mode
                              but kept in the record so existing rows and
                              migrations don't break. -->
-                        <field name="environment" invisible="1"/>
                         <field name="connected" invisible="1"/>
-                        <field name="realm_id" invisible="1"/>
-                        <field name="redirect_uri" invisible="1"/>
-                        <field name="client_id" invisible="1"/>
-                        <field name="client_secret" invisible="1"/>
+                    </group>
+                    <group string="Intuit app (administrators)" groups="base.group_system">
+                        <field name="environment" readonly="connected"/>
+                        <field name="client_id" readonly="connected" password="True"/>
+                        <field name="client_secret" readonly="connected" password="True"/>
+                        <field name="redirect_uri" readonly="1" widget="CopyClipboardChar"/>
+                        <field name="last_sync" readonly="1"/>
+                        <field name="last_error" readonly="1" invisible="not last_error"/>
                     </group>
                     <group string="Status">
                         <field name="pending_review_count" readonly="1"/>
                         <field name="last_intuit_tid" readonly="1" invisible="not last_intuit_tid"/>
-                        <field name="last_sync" invisible="1"/>
-                        <field name="last_error" invisible="1"/>
                         <field name="auto_post_when_mapped" invisible="1"/>
                         <field name="enforce_budget_on_auto_post" invisible="1"/>
                         <field name="purchase_workflow_available" invisible="1"/>
@@ -417,7 +418,7 @@
     <menuitem id="qbo_menu_po_pipeline" name="PO &amp; Payment Pipeline"
               parent="qbo_menu_qbo" action="qbo_action_po_pipeline"
               sequence="60"/>
-    <menuitem id="qbo_menu_connections" name="Connection Record (advanced)"
+    <menuitem id="qbo_menu_connections" name="QuickBooks Connection"
               parent="qbo_menu_qbo" action="qbo_action_connections"
               sequence="85" groups="base.group_system"/>
 
