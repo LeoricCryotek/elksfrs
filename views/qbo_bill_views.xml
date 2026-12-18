@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Floor-approved PO → QuickBooks bill → check (printed from QuickBooks → Print checks) -->
+    <record id="purchase_order_form_qbo_bill" model="ir.ui.view">
+        <field name="name">purchase.order.form.qbo.bill</field>
+        <field name="model">purchase.order</field>
+        <field name="inherit_id" ref="purchase.purchase_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <field name="x_qbo_bill_id" invisible="1"/>
+                <field name="x_qbo_payment_id" invisible="1"/>
+                <button name="action_qbo_create_bill" type="object" string="Create Bill in QuickBooks"
+                        groups="elksfrs.group_elksfrs_manager" invisible="x_qbo_bill_id or state == 'cancel'"
+                        confirm="Send this Floor-approved PO to QuickBooks as a bill? The vendor is created in QuickBooks if needed."/>
+                <button name="action_qbo_pay_check" type="object" string="Pay by Check" class="btn-primary"
+                        groups="elksfrs.group_elksfrs_manager" invisible="not x_qbo_bill_id or x_qbo_payment_id"/>
+            </xpath>
+            <xpath expr="//notebook" position="inside">
+                <page string="QuickBooks Bill &amp; Check" groups="elksfrs.group_elksfrs_user" invisible="not x_qbo_bill_id">
+                    <group>
+                        <field name="x_qbo_check_status"/>
+                        <field name="x_qbo_bill_id"/>
+                        <field name="x_qbo_payment_id" invisible="not x_qbo_payment_id"/>
+                    </group>
+                    <p class="text-muted" invisible="not x_qbo_payment_id">
+                        The check is waiting in QuickBooks → Print checks.
+                    </p>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_elks_qbo_pay_check" model="ir.ui.view">
+        <field name="name">elks.qbo.pay.check.form</field>
+        <field name="model">elks.qbo.pay.check</field>
+        <field name="arch" type="xml">
+            <form string="Pay by Check in QuickBooks">
+                <p>Records the payment of this PO's QuickBooks bill by check, marked <strong>To be printed</strong>
+                   (QuickBooks → Print checks), and posts the payment to the FRS ledger.</p>
+                <group>
+                    <field name="purchase_id"/>
+                    <field name="amount" widget="monetary"/>
+                    <field name="bank_map_id" options="{'no_create': True}"/>
+                    <field name="pay_date"/>
+                    <field name="memo"/>
+                </group>
+                <footer>
+                    <button name="action_pay" type="object" string="Create Check" class="btn-primary"/>
+                    <button special="cancel" string="Cancel" class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

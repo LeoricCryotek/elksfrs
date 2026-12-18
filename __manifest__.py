@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     "name": "Elks FRS - Financial Reporting System",
-    "version": "19.0.4.0.5",
+    "version": "19.0.4.1.0",
     "category": "Accounting",
     "summary": "Elks Lodge General Ledger, Chart of Accounts, Dues Processing, and FRS CSV exports",
     "description": """
@@ -80,6 +80,7 @@ Features:
         "security/qbo_rules.xml",
         "data/qbo_data.xml",
         "views/qbo_views.xml",
+        "views/qbo_bill_views.xml",
     ],
     "external_dependencies": {"python": ["requests"]},
     "installable": True,

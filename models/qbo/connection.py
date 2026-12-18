@@ -519,6 +519,7 @@ class Connection(models.Model):
         # FRS base journals and COA are shared, so prevent cross-company posting.
         if self.company_id != self.env.company:
             raise UserError(_('Switch to the connection company before pulling.'))
+        adopted = 0
         try:
             for entity, model in [('Account', 'elks.qbo.account.map'), ('Vendor', 'elks.qbo.vendor.map')]:
                 for row in self._query(entity):
@@ -527,6 +528,13 @@ class Connection(models.Model):
                     if entity == 'Account':
                         vals['source_type'] = row.get('AccountType', '')
                     if not mapping:
+                        # QuickBooks is the source of truth: take over the Excel-import placeholder row
+                        # (EXCEL-<account no.> / NAME:<vendor>) so its FRS mapping is kept, instead of a twin.
+                        placeholder = self._placeholder_for(entity, row)
+                        if placeholder:
+                            placeholder.sudo().write(dict(vals, qbo_id=str(row['Id'])))
+                            adopted += 1
+                            continue
                         vals.update(connection_id=self.id, qbo_id=str(row['Id']))
                         self.env[model].create(vals)
                     else:
@@ -546,12 +554,34 @@ class Connection(models.Model):
             except Exception as exc:  # noqa: BLE001
                 _logger.warning('QBO balance refresh failed: %s', exc)
             self.write({'last_sync': fields.Datetime.now(), 'last_error': False})
+            if adopted:
+                _logger.info('QBO pull: %s Excel-import mapping rows now carry their QuickBooks IDs', adopted)
         except UserError as exc:
             # Retain rotated OAuth credentials and imported rows for an idempotent retry.
             self.last_error = str(exc)
         return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
             'title': _('QuickBooks pull'), 'message': self.last_error or _('Pull completed. Review expenses and mappings.'),
             'type': 'warning' if self.last_error else 'success', 'sticky': bool(self.last_error)}}
+
+    def _placeholder_for(self, entity, row):
+        """The Excel-import mapping row for a live QuickBooks account/vendor, if one is still waiting"""
+        import re
+        if entity == 'Account':
+            Model = self.env['elks.qbo.account.map'].sudo()
+            num = row.get('AcctNum') or ''
+            if not num:
+                hit = re.match(r'\s*(\d{5}(?:\.\w{1,2})?)\b', row.get('Name') or '')
+                num = hit.group(1) if hit else ''
+            key = re.sub(r'[^0-9A-Za-z]', '', num).upper()
+            if not key:
+                return Model.browse()
+            return Model.search([('connection_id', '=', self.id), ('qbo_id', '=', 'EXCEL-' + key)], limit=1)
+        Model = self.env['elks.qbo.vendor.map'].sudo()
+        name = (row.get('DisplayName') or '').strip().lower()
+        if not name:
+            return Model.browse()
+        rows = Model.search([('connection_id', '=', self.id), ('qbo_id', '=like', 'NAME:%')])
+        return rows.filtered(lambda r: r.qbo_id[5:].strip().lower() == name)[:1]
 
     @api.model
     def _cron_pull(self):
