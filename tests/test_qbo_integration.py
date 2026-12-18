@@ -9,7 +9,7 @@ class TestQBO(TransactionCase):
         super().setUp()
         if 'x_approval_state' not in self.env['purchase.order']._fields:
             raise SkipTest('Purchase approval tests require optional elkspurchase')
-        self.conn = self.env['elks.qbo.connection'].create({'auto_requisition': False})
+        self.conn = self.env['elks.qbo.connection'].create({'auto_requisition': False, 'auto_post_when_mapped': False, 'environment': 'production'})
         self.partner = self.env['res.partner'].create({'name': 'QBO test vendor'})
         self.env['elks.qbo.vendor.map'].create({'connection_id': self.conn.id, 'qbo_id': '8',
             'name': 'QBO test vendor', 'partner_id': self.partner.id})

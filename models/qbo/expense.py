@@ -5,7 +5,7 @@ from collections import defaultdict
 from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, UserError, ValidationError
 from .payload import normalize_purchase
-from .standard_codes import STANDARD_CODES
+from .standard_codes import STANDARD_CODES  # noqa: F401 (kept for imports elsewhere)
 
 
 class Expense(models.Model):
@@ -642,9 +642,14 @@ class Expense(models.Model):
         if not payment or not payment.active or payment.is_header or payment.account_type not in allowed:
             raise UserError(_('Map the source bank or credit card account to an active FRS bank or liability account.'))
         for account in [payment] + [line['account'] for line in result]:
-            standard = account.elks_standard_code or account.code
-            if standard not in STANDARD_CODES or len(account.code or '') != 5 or not account.code.isdigit() or len(account.subaccount or '') > 2:
-                raise UserError(_('Each FRS account needs a five-digit code, at most a two-character suffix, and an authorized Uniform COA mapping.'))
+            # Same rule as the FRS export (elks.account._frs_code): the lodge's own five-digit Grand Lodge
+            # code (+ optional 2-char suffix) is reportable as is; elks_standard_code only overrides it.
+            # STANDARD_CODES is a partial seed list, so it is no longer required (Secretary, 12/18/2026).
+            std = (account.elks_standard_code or '').strip()
+            if len(account.code or '') != 5 or not account.code.isdigit() or len(account.subaccount or '') > 2 \
+                    or (std and not (std[:5].isdigit() and len(std) >= 5)):
+                raise UserError(_('%s: each FRS account needs a five-digit code and at most a two-character suffix.')
+                                % account.display_name)
         return result, payment
 
     @api.model
