@@ -12,8 +12,11 @@
                 <button name="action_qbo_create_bill" type="object" string="Create Bill in QuickBooks"
                         groups="elksfrs.group_elksfrs_manager" invisible="x_qbo_bill_id or state == 'cancel'"
                         confirm="Send this Floor-approved PO to QuickBooks as a bill? The vendor is created in QuickBooks if needed."/>
-                <button name="action_qbo_pay_check" type="object" string="Pay by Check" class="btn-primary"
+                <button name="action_qbo_pay_check" type="object" string="Record Payment" class="btn-primary"
                         groups="elksfrs.group_elksfrs_manager" invisible="not x_qbo_bill_id or x_qbo_payment_id"/>
+            </xpath>
+            <xpath expr="//field[@name='partner_ref']" position="after">
+                <field name="x_qbo_paid_by" readonly="x_qbo_payment_id"/>
             </xpath>
             <xpath expr="//notebook" position="inside">
                 <page string="QuickBooks Bill &amp; Check" groups="elksfrs.group_elksfrs_user" invisible="not x_qbo_bill_id">
@@ -23,7 +26,7 @@
                         <field name="x_qbo_payment_id" invisible="not x_qbo_payment_id"/>
                     </group>
                     <p class="text-muted" invisible="not x_qbo_payment_id">
-                        The check is waiting in QuickBooks → Print checks.
+                        Paid in QuickBooks. A printed check (Paid By: Check) waits in QuickBooks → Print checks.
                     </p>
                 </page>
             </xpath>
@@ -34,21 +37,35 @@
         <field name="name">elks.qbo.pay.check.form</field>
         <field name="model">elks.qbo.pay.check</field>
         <field name="arch" type="xml">
-            <form string="Pay by Check in QuickBooks">
-                <p>Records the payment of this PO's QuickBooks bill by check, marked <strong>To be printed</strong>
-                   (QuickBooks → Print checks), and posts the payment to the FRS ledger.</p>
+            <form string="Record Payment in QuickBooks">
+                <p>Pays this PO's QuickBooks bill and posts the payment to the FRS ledger. <strong>Check</strong> is
+                   marked To be printed (QuickBooks → Print checks); <strong>Lodge card</strong> and
+                   <strong>ACH</strong> never print a check.</p>
                 <group>
                     <field name="purchase_id"/>
                     <field name="amount" widget="monetary"/>
+                    <field name="vendor_paid_by" invisible="not vendor_paid_by"/>
+                    <field name="paid_by" widget="radio"/>
+                    <field name="print_override" invisible="paid_by != 'check' or vendor_paid_by not in ('card', 'ach')"/>
                     <field name="bank_map_id" options="{'no_create': True}"/>
                     <field name="pay_date"/>
                     <field name="memo"/>
                 </group>
                 <footer>
-                    <button name="action_pay" type="object" string="Create Check" class="btn-primary"/>
+                    <button name="action_pay" type="object" string="Record Payment" class="btn-primary"/>
                     <button special="cancel" string="Cancel" class="btn-secondary"/>
                 </footer>
             </form>
+        </field>
+    </record>
+    <record id="res_partner_form_qbo_paid_by" model="ir.ui.view">
+        <field name="name">res.partner.form.qbo.paid.by</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_partner_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='category_id']" position="after">
+                <field name="x_qbo_paid_by" groups="elksfrs.group_elksfrs_user"/>
+            </xpath>
         </field>
     </record>
 </odoo>

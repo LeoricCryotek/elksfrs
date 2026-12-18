@@ -105,7 +105,7 @@ class TestQboPush(TransactionCase):
             self.assertEqual(bill['VendorRef'], {'value': '501'})
             with self.assertRaises(UserError):
                 po.action_qbo_create_bill()  # one bill per PO
-            wiz = self.env['elks.qbo.pay.check'].create({'purchase_id': po.id, 'bank_map_id': bank.id})
+            wiz = self.env['elks.qbo.pay.check'].create({'purchase_id': po.id, 'bank_map_id': bank.id, 'paid_by': 'check'})
             wiz.action_pay()
             pay = [j for m, path, p, j in fake.sent if m == 'POST' and path == 'billpayment'][0]
             self.assertEqual(pay['CheckPayment'], {'BankAccountRef': {'value': '35'}, 'PrintStatus': 'NeedToPrint'})
@@ -122,3 +122,51 @@ class TestQboPush(TransactionCase):
         po = self.env['purchase.order'].create({'partner_id': self.env['res.partner'].create({'name': 'V'}).id})
         with self.assertRaises(UserError):
             po.action_qbo_create_bill()
+
+
+    def _billed_po(self, paid_by=None):
+        if 'x_elks_account_id' not in self.env['purchase.order.line']._fields:
+            raise SkipTest('needs elkspurchase')
+        Map = self.env['elks.qbo.account.map']
+        Map.create({'connection_id': self.conn.id, 'qbo_id': '61', 'name': '40226 Bar Supplies', 'source_type': 'Expense', 'account_id': self.exp.id})
+        bank = Map.create({'connection_id': self.conn.id, 'qbo_id': '35', 'name': 'Checking', 'source_type': 'Bank', 'account_id': self.bank.id})
+        card_acct = self.env['elks.account'].create({'code': '21299', 'name': 'Test Lodge Card', 'account_type': 'liability', 'is_header': False})
+        card = Map.create({'connection_id': self.conn.id, 'qbo_id': '41', 'name': 'P1FCU Card', 'source_type': 'Credit Card', 'account_id': card_acct.id})
+        vendor = self.env['res.partner'].create({'name': 'Autopay Vendor', 'is_company': True, 'x_qbo_paid_by': paid_by})
+        po = self.env['purchase.order'].create({'partner_id': vendor.id, 'order_line': [
+            (0, 0, {'product_id': self.env['product.product'].create({'name': 'Svc'}).id, 'name': 'Service', 'product_qty': 1,
+                    'price_unit': 120.0, 'tax_ids': [(6, 0, [])], 'x_elks_account_id': self.exp.id})]})
+        if 'x_approval_state' in po._fields:
+            po.x_approval_state = 'approved'
+        return po, bank, card
+
+    def test_vendor_paid_by_card_never_prints(self):
+        po, bank, card = self._billed_po('card')
+        self.assertEqual(po.x_qbo_paid_by, 'card', 'PO starts from the vendor')
+        fake = FakeQBO()
+        with patch.object(qapi.requests, 'request', side_effect=fake):
+            po.action_qbo_create_bill()
+            wiz = self.env['elks.qbo.pay.check'].with_context(default_purchase_id=po.id).create({'purchase_id': po.id, 'bank_map_id': card.id})
+            self.assertEqual(wiz.paid_by, 'card')
+            chk = self.env['elks.qbo.pay.check'].create({'purchase_id': po.id, 'bank_map_id': bank.id, 'paid_by': 'check'})
+            with self.assertRaises(UserError):
+                chk.action_pay()  # a card vendor gets no printed check unless ticked by hand
+            wiz.action_pay()
+            pay = [j for m, path, p, j in fake.sent if m == 'POST' and path == 'billpayment'][0]
+        self.assertEqual(pay['PayType'], 'CreditCard')
+        self.assertEqual(pay['CreditCardPayment'], {'CCAccountRef': {'value': '41'}})
+        self.assertNotIn('CheckPayment', pay)
+
+    def test_ach_no_print_and_override(self):
+        po, bank, card = self._billed_po('ach')
+        fake = FakeQBO()
+        with patch.object(qapi.requests, 'request', side_effect=fake):
+            po.action_qbo_create_bill()
+            self.env['elks.qbo.pay.check'].create({'purchase_id': po.id, 'bank_map_id': bank.id, 'paid_by': 'check',
+                                                   'print_override': True}).action_pay()
+            pay = [j for m, path, p, j in fake.sent if m == 'POST' and path == 'billpayment'][0]
+        self.assertEqual(pay['CheckPayment']['PrintStatus'], 'NeedToPrint', 'printed only because it was chosen by hand')
+        po2, bank2, _c = po, bank, card
+        wiz = self.env['elks.qbo.pay.check'].new({'purchase_id': po.id, 'bank_map_id': bank.id, 'paid_by': 'ach'})
+        self.assertEqual(wiz._pay_method(), {'PayType': 'Check', 'DocNumber': 'ACH',
+                                              'CheckPayment': {'BankAccountRef': {'value': '35'}, 'PrintStatus': 'NotSet'}})
